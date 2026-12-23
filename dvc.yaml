@@ -1,0 +1,10 @@
+stages:
+  preprocess:
+    cmd: python -m scripts.preprocessing.run_pipeline
+    deps:
+      - scripts/preprocessing
+      - data/raw
+    outs:
+      - data/processed
+      - reports/data_quality_report.md
+      - reports/figures

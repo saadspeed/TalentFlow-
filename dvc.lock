@@ -1,0 +1,30 @@
+schema: '2.0'
+stages:
+  preprocess:
+    cmd: python -m scripts.preprocessing.run_pipeline
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 320403eaed146aa6a4b87bf2bbf4b209.dir
+      size: 115168124
+      nfiles: 23
+    - path: scripts/preprocessing
+      hash: md5
+      md5: 9c1367b23d279a0b9fdb3b4b07b7fa8f.dir
+      size: 51785
+      nfiles: 8
+    outs:
+    - path: data/processed
+      hash: md5
+      md5: bfd154a1b0e9e76e1be2ec6aeef94fe8.dir
+      size: 69857192
+      nfiles: 7
+    - path: reports/data_quality_report.md
+      hash: md5
+      md5: 9e0e3c0cd6e1f73366b957c38eba7c44
+      size: 8397
+    - path: reports/figures
+      hash: md5
+      md5: 09db6796f29e86c979175cc4a8fa72ab.dir
+      size: 180254
+      nfiles: 3

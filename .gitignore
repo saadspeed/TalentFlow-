@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.env
+.pytest_cache/
+.DS_Store
+
+
+# Données TalentFlow AI : suivies par DVC, pas directement par Git
+/data/raw/
+/data/processed/
+
+# Cache local DVC
+#/dvc.lock
+
+
+# Données gérées par DVC
+/data/raw/
+/data/processed/

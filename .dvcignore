@@ -1,0 +1,3 @@
+# Fichiers ignorés par DVC
+.ipynb_checkpoints/
+__pycache__/
