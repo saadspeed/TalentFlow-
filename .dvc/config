@@ -1,0 +1,4 @@
+[core]
+    remote = storage
+['remote "storage"']
+    url = D:\S9\PFA\dvc-storage-test
