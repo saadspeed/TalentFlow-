@@ -1,0 +1,15 @@
+pandas
+numpy
+matplotlib
+seaborn
+scikit-learn
+jupyter
+openpyxl
+pyarrow
+beautifulsoup4
+ftfy
+pytest
+fastapi
+uvicorn
+mlflow
+dvc

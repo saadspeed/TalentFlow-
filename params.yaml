@@ -1,0 +1,4 @@
+# Paramètres des modèles et pipelines
+preprocessing:
+  lowercase: true
+  remove_duplicates: true
