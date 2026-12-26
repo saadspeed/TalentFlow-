@@ -13,3 +13,5 @@ fastapi
 uvicorn
 mlflow
 dvc
+psycopg[binary]
+python-dotenv
