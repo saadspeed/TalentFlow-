@@ -1,105 +1,88 @@
 import { useEffect, useState } from 'react'
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import Sidebar from './components/layout/Sidebar'
+import Topbar from './components/layout/Topbar'
+import { DemoModeProvider } from './contexts/DemoModeContext'
+import Assistant from './pages/Assistant'
+import Candidates from './pages/Candidates'
+import Dashboard from './pages/Dashboard'
+import Interviews from './pages/Interviews'
+import Jobs from './pages/Jobs'
+import Matching from './pages/Matching'
+import Recommendations from './pages/Recommendations'
+import Search from './pages/Search'
+import Tracking from './pages/Tracking'
+import { checkBackendConnectivity } from './services/api'
 import './App.css'
 
-function App() {
-  const [candidates, setCandidates] = useState([])
-  const [jobs, setJobs] = useState([])
-  const [candidateTotal, setCandidateTotal] = useState(0)
-  const [jobTotal, setJobTotal] = useState(0)
-  const [error, setError] = useState('')
+const routeMeta = {
+  '/': { title: 'Tableau de bord RH', subtitle: 'Pilotage du recrutement' },
+  '/jobs': { title: 'Offres d’emploi', subtitle: 'Étape 1 · Création et gestion des postes' },
+  '/candidates': { title: 'Vivier de candidats', subtitle: 'Étape 2 · Consultation et analyse des profils' },
+  '/search': { title: 'Recherche intelligente', subtitle: 'Étape 2 · Sourcing en langage naturel' },
+  '/matching': { title: 'Matching candidat–offre', subtitle: 'Étape 3 · Comparaison ciblée' },
+  '/recommendations': { title: 'Candidats recommandés', subtitle: 'Étape 4 · Présélection par offre' },
+  '/interviews': { title: 'Préparation d’entretiens', subtitle: 'Étape 5 · Guides et critères d’évaluation' },
+  '/assistant': { title: 'Assistant IA RH', subtitle: 'Copilote conversationnel centralisé' },
+  '/tracking': { title: 'Suivi du recrutement', subtitle: 'Étape 6 · Pipeline des candidatures' },
+}
+
+function AppLayout() {
+  const location = useLocation()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [apiConnected, setApiConnected] = useState(false)
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const [candidatesResponse, jobsResponse] = await Promise.all([
-          fetch('/api/candidates'),
-          fetch('/api/jobs'),
-        ])
-
-        if (!candidatesResponse.ok || !jobsResponse.ok) {
-          throw new Error('Erreur de connexion API')
-        }
-
-        const candidatesData = await candidatesResponse.json()
-        const jobsData = await jobsResponse.json()
-
-        setCandidates(candidatesData.data)
-        setJobs(jobsData.data)
-        setCandidateTotal(candidatesData.total)
-        setJobTotal(jobsData.total)
-      } catch (err) {
-        setError(err.message)
-      }
+    let active = true
+    checkBackendConnectivity().then((ok) => {
+      if (active) setApiConnected(ok)
+    })
+    return () => {
+      active = false
     }
+  }, [location.pathname])
 
-    loadData()
-  }, [])
+  const meta = routeMeta[location.pathname] || {
+    title: 'TalentFlow AI',
+    subtitle: 'Espace recruteur',
+  }
 
   return (
-    <main className="dashboard">
-      <header>
-        <h1>TalentFlow AI</h1>
-        <p>Plateforme intelligente de recrutement</p>
-      </header>
+    <div className="app-layout">
+      <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
 
-      {error && <p className="error">{error}</p>}
+      <div className="main-area">
+        <Topbar
+          title={meta.title}
+          subtitle={meta.subtitle}
+          apiConnected={apiConnected}
+          onOpenMobile={() => setMobileOpen(true)}
+        />
 
-      <section className="stats">
-        <article>
-          <h2>{candidateTotal.toLocaleString('fr-FR')}</h2>
-          <p>Candidats</p>
-        </article>
-        <article>
-          <h2>{jobTotal.toLocaleString('fr-FR')}</h2>
-          <p>Offres d'emploi</p>
-        </article>
-      </section>
-
-      <section>
-        <h2>Candidats</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Catégorie</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {candidates.map((c) => (
-              <tr key={c.candidate_id}>
-                <td>{c.candidate_id}</td>
-                <td>{c.category}</td>
-                <td>{c.source_dataset}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section>
-        <h2>Offres d'emploi</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Poste</th>
-              <th>Entreprise</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jobs.map((j) => (
-              <tr key={j.job_id}>
-                <td>{j.job_id}</td>
-                <td>{j.job_title}</td>
-                <td>{j.company_name}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </main>
+        <main className="page-content">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/jobs" element={<Jobs />} />
+            <Route path="/candidates" element={<Candidates />} />
+            <Route path="/search" element={<Search />} />
+            <Route path="/matching" element={<Matching />} />
+            <Route path="/recommendations" element={<Recommendations />} />
+            <Route path="/interviews" element={<Interviews />} />
+            <Route path="/assistant" element={<Assistant />} />
+            <Route path="/tracking" element={<Tracking />} />
+          </Routes>
+        </main>
+      </div>
+    </div>
   )
 }
 
-export default App
+export default function App() {
+  return (
+    <DemoModeProvider>
+      <BrowserRouter>
+        <AppLayout />
+      </BrowserRouter>
+    </DemoModeProvider>
+  )
+}
