@@ -1,0 +1,7 @@
+{
+  "candidate_id": "fixture_c3_01",
+  "skills": ["Python", "SQL"],
+  "esco_normalized_skills": ["Python (computer programming)", "SQL"],
+  "experience_years": null,
+  "education": []
+}
