@@ -77,7 +77,49 @@ Mesurée réellement avec `scripts/search/compare_chunking.py` (`reports/search/
 
 *Conclusion :* le chunking complet améliore effectivement la pertinence sur les CV longs (30,6 % des résultats Top-5 changent), mais son coût CPU est ~6,4× plus élevé. `head_256` constitue donc le compromis pragmatique local sur CPU, et `full_448_64` est recommandé sur GPU.
 
-## 7. Graphiques générés localement
+## 7. Audit humain en aveugle (15 paires) & analyse critique des désaccords
+
+Un audit humain **en aveugle** (notes et justifications IA masquées pendant la saisie) a été réalisé sur un échantillon stratifié de **15 paires** (`5 × 0`, `5 × 1`, `5 × 2`) tirées du pool équitable de 150 paires. **Aucune annotation humaine n'a été modifiée.**
+
+### 7.1 Résultats vérifiés de l'accord humain / IA
+
+| Indicateur | Valeur vérifiée |
+|---|---:|
+| Paires validées humainement | **15 / 15** |
+| Distribution IA (`0 / 1 / 2`) | `5 / 5 / 5` |
+| Distribution Humain (`0 / 1 / 2`) | `6 / 5 / 4` |
+| **Accord exact** | **33,3 %** (`5 / 15`) |
+| **Accord à ±1 niveau** | **73,3 %** (`11 / 15`) |
+| **MAE** (erreur absolue moyenne) | **`0,9333`** |
+| **Biais moyen (Humain − IA)** | **`−0,1333`** (`6` inf., `5` ég., `4` sup.) |
+| **Kappa de Cohen (non pondéré)** | **`0,0000`** |
+| **Kappa de Cohen pondéré (linéaire)** | **`−0,0500`** |
+| **Kappa de Cohen pondéré (quadratique)** | **`−0,1000`** |
+
+Matrice de confusion (lignes = **Humain**, colonnes = **IA**, ordre `[0, 1, 2]`) :
+
+| Humain \ IA | 0 | 1 | 2 |
+|---|---:|---:|---:|
+| **0** | 2 | 2 | 2 |
+| **1** | 1 | 2 | 2 |
+| **2** | 2 | 1 | 1 |
+
+### 7.2 Interprétation scientifique et causes vérifiées des désaccords
+
+Un Kappa proche de `0` (voire légèrement négatif) signifie que **le juge automatique par règles (`ai_assisted_rule_based`) n'est PAS un substitut fiable au jugement humain**. Les métriques précédentes (`indirect_category_proxy` et `ai_assisted_pooled`) doivent donc être considérées strictement comme **exploratoires et non validées humainement**.
+
+Quatre causes concrètes ont été identifiées lors de l'audit :
+1. **Absence de frontières de mots (faux positifs lexicaux) dans `ai_assisted_eval.py`** : la recherche par sous-chaîne (`concept in text`) permet à des jetons courts (ex. `hr`, `c `) de correspondre à l'intérieur de mots sans rapport.
+2. **Absence d'exigence sur la compétence-ancre** : sur `Q27` (*Salesforce CRM*), le juge IA a attribué `2` à un profil `CONSULTANT` sur des mots génériques (`automation`, `administrator`) **sans que `salesforce` ni `crm` n'apparaissent dans le CV** (`Human = 0`).
+3. **Bruit des étiquettes de catégorie du dataset source** : des profils pertinents classés dans une autre catégorie (`AUTOMOBILE` pour `Q02`, `DIGITAL_MEDIA` pour `Q12`, `HEALTHCARE` pour `Q18`) ont été pénalisés à tort par le juge IA (`Human = 2`, `AI = 0` ou `1`).
+4. **Limitation bilingue de la sélection d'extraits (`annotate_app.py`)** : pour les requêtes en français face à des CV en anglais (ex. `Q20`), la recherche directe des tokens français ne retourne qu'un seul extrait en tête de CV, pouvant masquer des preuves pertinentes situées plus bas dans le document.
+
+### 7.3 Conséquence méthodologique
+- Les scores antérieurs (`indirect_category_proxy` et `ai_assisted_pooled`) sont **exploratoires**.
+- Une évaluation scientifique définitive du moteur de recherche nécessite une **annotation humaine directe** (au moins 30 requêtes annotées par 1 ou plusieurs annotateurs humains sur des extraits bilingues complets) avec **calcul du Kappa inter-humains** et non IA-vs-humain.
+- Les candidats non annotés restent traités de façon conservative comme non pertinents dans `Precision@K` et exclus du dénominateur du `pooled Recall@5`.
+
+## 8. Graphiques générés localement
 
 Les graphiques agrégés sont disponibles dans `reports/search/` :
 - `alpha_sweep_validation.png`
