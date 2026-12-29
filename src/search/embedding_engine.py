@@ -12,6 +12,7 @@ Fonctionnalités clés :
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -35,12 +36,18 @@ class PassageChunk:
 
 
 def l2_normalize(vectors: np.ndarray) -> np.ndarray:
-    """Normalise chaque ligne d'une matrice 2D selon la norme L2 (float32)."""
+    """Normalise chaque ligne d'une matrice 2D selon la norme L2 (float32).
+
+    Rejette explicitement les valeurs NaN ou Inf afin d'éviter toute corruption
+    silencieuse de l'index FAISS.
+    """
     arr = np.asarray(vectors, dtype=np.float32)
     if arr.ndim == 1:
         arr = arr.reshape(1, -1)
     if arr.size == 0:
         return arr
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("Les embeddings contiennent des valeurs non finies (NaN ou Inf).")
     norms = np.linalg.norm(arr, axis=1, keepdims=True)
     safe_norms = np.where(norms > 1e-12, norms, 1.0)
     normalized = arr / safe_norms
@@ -84,44 +91,59 @@ class E5EmbeddingEngine:
         except Exception:
             return "cpu"
 
+    def _is_env_offline(self) -> bool:
+        for var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+            if os.getenv(var, "").strip().lower() in ("1", "true", "yes"):
+                return True
+        return False
+
     def load_model(self) -> None:
-        """Charge le modèle `SentenceTransformer` une seule fois."""
+        """Charge le modèle `SentenceTransformer` une seule fois.
+
+        Stratégie offline-first :
+        1. Si `local_files_only=True` ou `HF_HUB_OFFLINE=1`, charge exclusivement depuis le cache local.
+        2. Sinon, essaie d'abord le cache local instantanément (évite les retries réseau inutiles),
+           puis télécharge depuis Hugging Face uniquement si le modèle n'est pas encore en cache.
+        """
         if self._model is not None:
             return
 
         from sentence_transformers import SentenceTransformer
 
         self._device = self._resolve_device()
+        force_local = self.local_files_only or self._is_env_offline()
         logger.info(
-            "Chargement du modèle d'embeddings %s sur %s (local_files_only=%s)...",
+            "Chargement du modèle d'embeddings %s sur %s (force_local=%s)...",
             self.model_name,
             self._device,
-            self.local_files_only,
+            force_local,
         )
+
+        # Toujours tenter le cache local en premier pour éviter les retries réseau hors-ligne
+        model = None
         try:
             model = SentenceTransformer(
                 self.model_name,
                 device=self._device,
-                local_files_only=self.local_files_only,
+                local_files_only=True,
             )
-        except Exception as exc:
-            if not self.local_files_only:
-                logger.warning(
-                    "Tentative de chargement en ligne échouée (%s), essai depuis le cache local...",
-                    exc,
-                )
-                model = SentenceTransformer(
-                    self.model_name,
-                    device=self._device,
-                    local_files_only=True,
-                )
-            else:
-                raise
+            logger.info("Modèle chargé depuis le cache local (sans appel réseau).")
+        except Exception as local_exc:
+            if force_local:
+                raise RuntimeError(
+                    f"Modèle {self.model_name} absent du cache local et mode hors-ligne actif : {local_exc}"
+                ) from local_exc
+            logger.info(
+                "Modèle non trouvé en cache local (%s), tentative de chargement depuis Hugging Face...",
+                local_exc,
+            )
+            model = SentenceTransformer(
+                self.model_name,
+                device=self._device,
+                local_files_only=False,
+            )
 
-        model.max_seq_length = self.max_seq_length
-        self._model = model
-        self._tokenizer = getattr(model, "tokenizer", None)
-
+        # Valider la dimension AVANT de conserver le modèle en mémoire
         get_dim = getattr(model, "get_embedding_dimension", None) or getattr(
             model, "get_sentence_embedding_dimension", None
         )
@@ -131,6 +153,10 @@ class E5EmbeddingEngine:
                 f"Dimension d'embedding inattendue pour {self.model_name} : "
                 f"{dim} (attendue : {self.expected_dim})."
             )
+
+        model.max_seq_length = self.max_seq_length
+        self._model = model
+        self._tokenizer = getattr(model, "tokenizer", None)
         logger.info("Modèle %s prêt (dimension=%d, device=%s).", self.model_name, self.expected_dim, self._device)
 
     @property
@@ -364,15 +390,24 @@ class E5EmbeddingEngine:
         return all_chunks
 
 
-# Singleton partagé pour éviter de recharger le modèle plusieurs fois par processus
-_SHARED_ENGINE: E5EmbeddingEngine | None = None
+# Cache de singletons indexé par configuration (évite les conflits entre configs distinctes)
+_SHARED_ENGINES: dict[tuple, E5EmbeddingEngine] = {}
 
 
 def get_shared_embedding_engine(config: SearchConfig = DEFAULT_CONFIG) -> E5EmbeddingEngine:
-    """Retourne l'instance partagée de `E5EmbeddingEngine` (réutilisable par Reda/Ayman)."""
-    global _SHARED_ENGINE
-    if _SHARED_ENGINE is None:
-        _SHARED_ENGINE = E5EmbeddingEngine(
+    """Retourne l'instance partagée de `E5EmbeddingEngine` pour une configuration donnée."""
+    key = (
+        config.embedding_model_name,
+        int(config.embedding_dim),
+        config.query_prefix,
+        config.passage_prefix,
+        int(config.batch_size),
+        int(config.max_seq_length),
+        bool(config.local_files_only),
+    )
+    engine = _SHARED_ENGINES.get(key)
+    if engine is None:
+        engine = E5EmbeddingEngine(
             model_name=config.embedding_model_name,
             expected_dim=config.embedding_dim,
             query_prefix=config.query_prefix,
@@ -381,4 +416,5 @@ def get_shared_embedding_engine(config: SearchConfig = DEFAULT_CONFIG) -> E5Embe
             max_seq_length=config.max_seq_length,
             local_files_only=config.local_files_only,
         )
-    return _SHARED_ENGINE
+        _SHARED_ENGINES[key] = engine
+    return engine

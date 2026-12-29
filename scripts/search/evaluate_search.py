@@ -206,7 +206,15 @@ def generate_plots(
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Évaluer BM25, E5+FAISS et la recherche hybride.")
+    parser.add_argument("--local-files-only", action="store_true", help="Forcer le cache local E5.")
+    args = parser.parse_args()
+
     service = get_search_service()
+    if args.local_files_only:
+        service.embedding_engine.local_files_only = True
     queries = load_benchmark_queries()
     val_queries = [q for q in queries if q["split"] == "val"]
     test_queries = [q for q in queries if q["split"] == "test"]

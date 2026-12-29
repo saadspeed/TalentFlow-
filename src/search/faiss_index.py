@@ -142,6 +142,14 @@ class FAISSIndexManager:
             raise ValueError(
                 f"Dimension de l'index incompatible : {index.d} (attendue : {self.dimension})."
             )
+        if "dimension" in metadata and int(metadata["dimension"]) != self.dimension:
+            raise ValueError(
+                f"Métadonnées incompatibles : dimension={metadata['dimension']} (attendue : {self.dimension})."
+            )
+        if "num_vectors" in metadata and int(metadata["num_vectors"]) != int(index.ntotal):
+            raise ValueError(
+                f"Métadonnées incompatibles : num_vectors={metadata['num_vectors']} vs index.ntotal={index.ntotal}."
+            )
 
         self.index = index
         self.mapping = mapping

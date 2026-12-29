@@ -18,10 +18,14 @@ def main() -> None:
     parser.add_argument("--query", type=str, default="Développeur Python avec SQL et expérience backend")
     parser.add_argument("--category", type=str, default=None)
     parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--mode", choices=["all", "bm25", "semantic", "hybrid"], default="all")
+    parser.add_argument("--local-files-only", action="store_true", help="Forcer le cache local E5.")
     args = parser.parse_args()
 
     filters = {"category": args.category} if args.category else None
     service = get_search_service()
+    if args.local_files_only:
+        service.embedding_engine.local_files_only = True
 
     print("=" * 72)
     print(f"Requête : {args.query}")
@@ -29,7 +33,10 @@ def main() -> None:
     print(f"Candidats indexés : {service.num_candidates} | FAISS prêt : {service.faiss_ready}")
     print("=" * 72)
 
-    modes = ["bm25", "semantic", "hybrid"] if service.faiss_ready else ["bm25"]
+    if args.mode == "all":
+        modes = ["bm25", "semantic", "hybrid"] if service.faiss_ready else ["bm25"]
+    else:
+        modes = [args.mode]
     for mode in modes:
         resp = service.search_detailed(args.query, filters=filters, top_k=args.top_k, mode=mode)
         print(f"\n--- Mode : {mode.upper()} (latence : {resp.latency_ms:.1f} ms) ---")

@@ -62,7 +62,22 @@ Valeur retenue selon `(Proxy P@5, Proxy MRR)` sur validation : **`alpha = 0.85`*
   1. Les métriques actuelles sont des **proxies de catégorie** et non des annotations humaines définitives de pertinence fine (`Recall@5` humain à compléter via `reports/search/annotations_template.csv`).
   2. Sur CPU, l'index local a été construit avec `chunk_mode=head` et `max_seq_length=256` (6 min vs ~77 min en multi-segments complet). Le mode `--chunk-mode full` est implémenté et prêt pour exécution sur GPU.
 
-## 6. Graphiques générés localement
+## 6. Comparaison chunking complet (`448/64`) vs mode `256 tokens`
+
+Mesurée réellement avec `scripts/search/compare_chunking.py` (`reports/search/chunking_comparison.json`) :
+- **Sur les 2 647 CV du corpus :**
+  - `head_256` : **2 647** vecteurs (1 par CV, temps réel mesuré sur CPU : `368,24 s`).
+  - `full_448_64` : **9 267** vecteurs (`2 460` CV multi-segments = **92,94 %** du corpus, moyenne **3,5 segments/CV**, max **21 segments** pour un seul CV, temps de segmentation : `43,0 s`).
+- **Benchmark stratifié réel (48 CV longs répartis sur les 24 catégories, 350 segments complets, 17 requêtes de test) :**
+
+| Mode | Vecteurs (échantillon) | Proxy P@5 | Proxy MRR | Temps encodage | Overlap Top-5 |
+|---|---:|---:|---:|---:|---:|
+| **`head_256`** | 48 | 0.2353 | 0.5265 | 60,79 s | — |
+| **`full_448_64`** | 350 | **0.2471** (+5,0 %) | **0.5412** (+2,8 %) | 389,77 s (6,4× plus lent) | **69,41 %** |
+
+*Conclusion :* le chunking complet améliore effectivement la pertinence sur les CV longs (30,6 % des résultats Top-5 changent), mais son coût CPU est ~6,4× plus élevé. `head_256` constitue donc le compromis pragmatique local sur CPU, et `full_448_64` est recommandé sur GPU.
+
+## 7. Graphiques générés localement
 
 Les graphiques agrégés sont disponibles dans `reports/search/` :
 - `alpha_sweep_validation.png`

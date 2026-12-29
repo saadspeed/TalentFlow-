@@ -237,6 +237,22 @@ def test_l2_normalize_unit_vectors() -> None:
     assert np.isclose(np.linalg.norm(normed[0]), 1.0, atol=1e-6)
     assert np.allclose(normed[1], 0.0)
 
+    # Rejet explicite de NaN et Inf
+    with pytest.raises(ValueError):
+        l2_normalize(np.array([[np.nan, 1.0]], dtype=np.float32))
+    with pytest.raises(ValueError):
+        l2_normalize(np.array([[np.inf, 1.0]], dtype=np.float32))
+
+
+def test_shared_embedding_engine_singleton_by_config() -> None:
+    from src.search.embedding_engine import get_shared_embedding_engine
+
+    c1 = SearchConfig(max_seq_length=256)
+    c2 = SearchConfig(max_seq_length=256)
+    c3 = SearchConfig(max_seq_length=512)
+    assert get_shared_embedding_engine(c1) is get_shared_embedding_engine(c2)
+    assert get_shared_embedding_engine(c1) is not get_shared_embedding_engine(c3)
+
 
 def test_e5_prefixes_and_dimension_validation() -> None:
     engine = E5EmbeddingEngine(expected_dim=768)
