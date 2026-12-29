@@ -17,7 +17,13 @@ from mlops.config import config as mlops_config
 
 
 COMPARISON_COLUMNS = [
+    "config_label",
+    "prompt_profile",
     "model",
+    "temperature",
+    "num_ctx",
+    "num_predict",
+    "num_thread",
     "quantization",
     "parameter_size",
     "split",
@@ -65,10 +71,17 @@ def extract_comparison_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for run in runs:
         m = run.get("metrics", {})
         info = run.get("model_info", {})
+        cfg = run.get("effective_config", {})
         mlf = run.get("mlflow", {})
         rows.append(
             {
+                "config_label": run.get("config_label") or run.get("model"),
+                "prompt_profile": run.get("prompt_profile", "baseline"),
                 "model": run.get("model"),
+                "temperature": cfg.get("temperature"),
+                "num_ctx": cfg.get("num_ctx"),
+                "num_predict": cfg.get("num_predict"),
+                "num_thread": cfg.get("num_thread"),
                 "quantization": info.get("quantization_level", "unknown"),
                 "parameter_size": info.get("parameter_size", "unknown"),
                 "split": run.get("split"),
@@ -119,10 +132,10 @@ def generate_comparison_artifacts(
 
     md_path = out_dir / f"{prefix}.md"
     header = (
-        "| Modèle | Quant. | Scénarios | Tool Acc | Norm EM | Raw EM | "
+        "| Config | Prompt | Modèle | Scénarios | Tool Acc | Norm EM | Raw EM | "
         "No-Tool | Multi-Tool | Mémoire | Sécurité (heur.) | Val Err | "
         "Lat. Moy (s) | Lat. P95 (s) | Échecs |\n"
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
     )
 
     def fmt_pct(v: Any) -> str:
@@ -132,12 +145,12 @@ def generate_comparison_artifacts(
         return f"{v:.2f}" if isinstance(v, (int, float)) else "N/A"
 
     lines = [
-        "# Comparaison objective des LLM — TalentFlow AI (C5)\n",
+        "# Comparaison objective des configurations Llama 3.1 8B — TalentFlow AI (C5)\n",
         header,
     ]
     for r in rows:
         lines.append(
-            f"| `{r['model']}` | {r['quantization']} | {r['total_scenarios']} | "
+            f"| `{r['config_label']}` | {r['prompt_profile']} | `{r['model']}` | {r['total_scenarios']} | "
             f"{fmt_pct(r['tool_accuracy'])} | {fmt_pct(r['normalized_exact_match_rate'])} | "
             f"{fmt_pct(r['raw_exact_match_rate'])} | {fmt_pct(r['no_tool_accuracy'])} | "
             f"{fmt_pct(r['multi_tool_accuracy'])} | {fmt_pct(r['memory_accuracy'])} | "
@@ -148,7 +161,7 @@ def generate_comparison_artifacts(
     md_path.write_text("".join(lines), encoding="utf-8")
 
     # Chart 1: Accuracy comparison
-    models = [str(r["model"]) for r in rows]
+    models = [str(r["config_label"]) for r in rows]
     x = list(range(len(models)))
     width = 0.25
 

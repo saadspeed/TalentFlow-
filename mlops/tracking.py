@@ -84,6 +84,8 @@ class TrackingManager:
     }
 
     ALLOWED_EXTRA_PARAMS = {
+        "config_label",
+        "prompt_profile",
         "sampling_mode",
         "scenario_limit",
         "scenario_ids",

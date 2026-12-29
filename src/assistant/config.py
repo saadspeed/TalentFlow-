@@ -50,15 +50,15 @@ class AssistantConfig:
         )
     )
 
-    # Generation parameters
+    # Generation parameters (frozen from Phase 3 Llama 3.1 8B optimization)
     temperature: float = field(
-        default_factory=lambda: _env_float("LLM_TEMPERATURE", 0.1)
+        default_factory=lambda: _env_float("LLM_TEMPERATURE", 0.0)
     )
     num_ctx: int = field(
-        default_factory=lambda: _env_int("LLM_NUM_CTX", 4096)
+        default_factory=lambda: _env_int("LLM_NUM_CTX", 2048)
     )
     num_predict: int = field(
-        default_factory=lambda: _env_int("LLM_NUM_PREDICT", 1024)
+        default_factory=lambda: _env_int("LLM_NUM_PREDICT", 256)
     )
     seed: int = field(
         default_factory=lambda: _env_int("LLM_SEED", 42)
@@ -66,7 +66,7 @@ class AssistantConfig:
 
     # Hardware and execution
     num_thread: int = field(
-        default_factory=lambda: _env_int("LLM_NUM_THREAD", 4)
+        default_factory=lambda: _env_int("LLM_NUM_THREAD", 6)
     )
     timeout: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT", 180.0)
