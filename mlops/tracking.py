@@ -67,6 +67,25 @@ PROPOSED_MODULE_METRICS: dict[str, set[str]] = {
         "output_tokens",
         "error_rate",
     },
+    "audio": {
+        "audio_wer",
+        "audio_cer",
+        "audio_rtf",
+        "audio_latency_seconds",
+        "audio_duration_seconds",
+        "audio_error_rate",
+        "ram_peak_mb",
+        "total_scenarios",
+    },
+    "ocr": {
+        "ocr_wer",
+        "ocr_cer",
+        "ocr_latency_seconds",
+        "ocr_confidence",
+        "ocr_error_rate",
+        "ram_peak_mb",
+        "total_scenarios",
+    },
 }
 
 _FORBIDDEN_PARAM_KEYS = {
@@ -144,6 +163,18 @@ class TrackingManager:
         "agent_timeout_count",
         "agent_service_failure_count",
         "agent_memory_used",
+        # Phase 10 & 11 Multimodal Audio & OCR metrics
+        "audio_wer",
+        "audio_cer",
+        "audio_rtf",
+        "audio_latency_seconds",
+        "audio_duration_seconds",
+        "audio_error_rate",
+        "ocr_wer",
+        "ocr_cer",
+        "ocr_latency_seconds",
+        "ocr_confidence",
+        "ocr_error_rate",
     }
 
     RATE_METRICS = {
@@ -180,6 +211,9 @@ class TrackingManager:
         "diversity_score",
         "question_relevance_score",
         "rubric_completeness_score",
+        "audio_error_rate",
+        "ocr_confidence",
+        "ocr_error_rate",
     }
 
     ALLOWED_EXTRA_PARAMS = {
