@@ -134,7 +134,7 @@ flowchart LR
 | Année seule | Elle vaut janvier : « 2019 - 2021 » donne 24 mois. |
 | Dates incohérentes ou futures | Total `null`, jamais une estimation. |
 | Métiers | Le métier ESCO le plus proche d'une période de travail, dans la même phrase. |
-| Stages | Listés dans `internships`, exclus du total. Règle validée par Saad. |
+| Stages | Listés à part dans `internships`, exclus du total. |
 
 **« Présent » dans un CV importé.** Les deux jeux (`Resume.csv`, `UpdatedResumeDataSet.txt`) datent
 des années 2010. Lire « jusqu'à présent » à la date d'aujourd'hui ajoute une dizaine d'années.

@@ -162,7 +162,7 @@ def merged_months(periods: Iterable[Period]) -> int:
 def total_experience(periods: Iterable[Period], reference: int) -> tuple[int | None, ExperienceStatus]:
     """Total professionnel, ou None si le texte ne permet pas de l'établir.
 
-    Les stages sont exclus : ils sont listés à part (règle validée par C1 le 30/12/2026).
+    Les stages sont exclus du total et listés à part dans la réponse.
     """
     work = [p for p in periods if p.kind is PeriodKind.WORK]
     if not work:

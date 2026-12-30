@@ -125,7 +125,10 @@ ajouts : ils rendent visibles l'estimation et les stages. Une interface qui les 
 | Expérience inconnue | `null` | Mettre `0` : le candidat passerait pour un débutant. |
 | Aucun diplôme trouvé | `[]` | Mettre `null` ou un texte. |
 | « Présent » lu à une date historique | `experience_is_estimated: true` | Afficher la durée sans prévenir. |
-| Stages | Listés dans `internships` | Les ajouter à la durée de travail. |
+| Stages | Identifiables à part, dans `internships` | Les mélanger aux emplois sans le dire. |
+
+Les stages ne sont pas comptés dans la durée de travail : c'est le choix du module 3. Pour changer cette règle, il
+suffit de modifier `total_experience`, dans `src/cv_analysis/experience.py`.
 
 Sur les 2 647 profils : 225 durées inconnues, 272 sans diplôme trouvé, 1 518 durées estimées, 242 CV avec au
 moins un stage.
