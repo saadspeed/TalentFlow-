@@ -15,14 +15,26 @@ import threading
 from time import perf_counter
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
 from mlops.config import config as mlops_config
 from mlops.tracking import TrackingManager, get_tracking_manager
 from src.assistant.agent import TalentFlowAgent
+from src.assistant.audio import (
+    AudioEngineUnavailableError,
+    AudioValidationError,
+    LocalAudioTranscriber,
+    TranscriptionResult,
+)
 from src.assistant.config import config as assistant_config
+from src.assistant.vision import (
+    ImageValidationError,
+    LocalImageOCR,
+    OCREngineUnavailableError,
+    OCRExtractionResult,
+)
 from src.assistant.memory import (
     PostgresSessionStore,
     SessionAccessDeniedError,
@@ -167,6 +179,16 @@ def get_session_store() -> SessionStore:
 
 def get_tracker() -> TrackingManager:
     return get_tracking_manager()
+
+
+@lru_cache(maxsize=1)
+def get_audio_transcriber() -> LocalAudioTranscriber:
+    return LocalAudioTranscriber()
+
+
+@lru_cache(maxsize=1)
+def get_image_ocr() -> LocalImageOCR:
+    return LocalImageOCR()
 
 
 # ---------------------------------------------------------------------------
@@ -374,3 +396,129 @@ def delete_assistant_session(
             detail="Session not found.",
         )
     return {"session_id": session_id, "deleted": True}
+
+
+@router.post("/audio/transcribe", response_model=TranscriptionResult)
+async def transcribe_assistant_audio(
+    file: UploadFile = File(...),
+    language: str | None = Form(default=None),
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    transcriber: LocalAudioTranscriber = Depends(get_audio_transcriber),
+    tracker: TrackingManager = Depends(get_tracker),
+) -> TranscriptionResult:
+    """Transcribe a voice question locally (WAV/MP3/M4A/WebM) for recruiter confirmation."""
+    raw_bytes = await file.read(transcriber.config.max_file_bytes + 1)
+    if len(raw_bytes) > transcriber.config.max_file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Audio file exceeds maximum size of {transcriber.config.max_file_bytes} bytes.",
+        )
+
+    acquired = _inference_semaphore.acquire(timeout=CONCURRENCY_WAIT_SECONDS)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Inference queue is busy. Please retry shortly.",
+        )
+
+    try:
+        result = transcriber.transcribe_bytes(
+            data=raw_bytes,
+            filename=file.filename or "audio.wav",
+            language=language,
+        )
+    except AudioValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except AudioEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    finally:
+        _inference_semaphore.release()
+
+    # Privacy-safe MLflow tracking (ZERO audio files or transcript text logged)
+    tracker.log_module_experiment(
+        module="audio",
+        model_name=result.model_name,
+        model_version=result.compute_type,
+        metrics={
+            "audio_latency_seconds": result.latency_seconds,
+            "audio_duration_seconds": result.duration_seconds,
+            **(
+                {"audio_rtf": result.real_time_factor}
+                if result.real_time_factor is not None
+                else {}
+            ),
+            "audio_error_rate": 0.0,
+        },
+        hyperparameters={"detected_language": result.detected_language},
+        run_name=f"audio-{result.model_name}",
+    )
+    return result
+
+
+@router.post("/image/extract", response_model=OCRExtractionResult)
+async def extract_assistant_image_text(
+    file: UploadFile = File(...),
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    ocr: LocalImageOCR = Depends(get_image_ocr),
+    tracker: TrackingManager = Depends(get_tracker),
+) -> OCRExtractionResult:
+    """Extract text locally from a PNG/JPEG image for recruiter confirmation."""
+    raw_bytes = await file.read(ocr.config.max_file_bytes + 1)
+    if len(raw_bytes) > ocr.config.max_file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Image file exceeds maximum size of {ocr.config.max_file_bytes} bytes.",
+        )
+
+    acquired = _inference_semaphore.acquire(timeout=CONCURRENCY_WAIT_SECONDS)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Inference queue is busy. Please retry shortly.",
+        )
+
+    try:
+        result = ocr.extract_bytes(
+            data=raw_bytes,
+            filename=file.filename or "document.png",
+        )
+    except ImageValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except OCREngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    finally:
+        _inference_semaphore.release()
+
+    # Privacy-safe MLflow tracking (ZERO image binaries or OCR text logged)
+    tracker.log_module_experiment(
+        module="ocr",
+        model_name=result.engine_name,
+        model_version=result.languages_used,
+        metrics={
+            "ocr_latency_seconds": result.latency_seconds,
+            **(
+                {"ocr_confidence": result.mean_confidence}
+                if result.mean_confidence is not None
+                else {}
+            ),
+            "ocr_error_rate": 0.0,
+        },
+        hyperparameters={
+            "languages_used": result.languages_used,
+            "redacted_injections": result.injection_patterns_sanitized,
+        },
+        run_name=f"ocr-{result.engine_name}",
+    )
+    return result
