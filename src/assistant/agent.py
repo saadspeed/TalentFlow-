@@ -64,6 +64,27 @@ def _dedupe_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
     return out
 
 
+_SIMPLE_GREETINGS_FR = {"bonjour", "salut", "bonsoir", "coucou", "merci", "merci beaucoup"}
+_SIMPLE_GREETINGS_EN = {"hello", "hi", "hey", "good morning", "good afternoon", "thanks", "thank you"}
+
+
+def _match_simple_greeting(text: str) -> str | None:
+    normalized = " ".join(text.strip().lower().rstrip("!.?,").split())
+    if normalized in _SIMPLE_GREETINGS_FR:
+        return (
+            "Bonjour ! Je suis TalentFlow AI, votre assistant RH. Comment puis-je "
+            "vous aider pour vos offres d'emploi ou vos candidatures ? "
+            "(La décision finale de recrutement appartient toujours au recruteur humain.)"
+        )
+    if normalized in _SIMPLE_GREETINGS_EN:
+        return (
+            "Hello! I am TalentFlow AI, your recruitment assistant. How can I help "
+            "you with job offers or candidate profiles today? "
+            "(The final recruitment decision always belongs to the human recruiter.)"
+        )
+    return None
+
+
 class TalentFlowAgent:
     """Modular, testable LangGraph StateGraph agent with dependency injection."""
 
@@ -76,6 +97,8 @@ class TalentFlowAgent:
         prompt_profile: str = "optimized",
         track_mlflow: bool = False,
         fast_path_unavailable: bool = True,
+        fast_path_greetings: bool = False,
+        fast_path_factual_read: bool = False,
         agent_timeout_seconds: float | None = None,
     ) -> None:
         self.config = config_override or (
@@ -91,6 +114,8 @@ class TalentFlowAgent:
         self.prompt_profile = prompt_profile
         self.track_mlflow = track_mlflow
         self.fast_path_unavailable = fast_path_unavailable
+        self.fast_path_greetings = fast_path_greetings
+        self.fast_path_factual_read = fast_path_factual_read
         self.agent_timeout_seconds = agent_timeout_seconds or self.config.timeout
         self.bound_model = self.llm_manager.get_model().bind_tools(get_tool_schemas())
         self.max_inferences = self.config.max_tool_calls + 2
@@ -138,6 +163,15 @@ class TalentFlowAgent:
         if resolution.clarification_needed:
             updates["status"] = "clarification_needed"
             updates["final_response"] = resolution.clarification_message or ""
+            return updates
+
+        if self.fast_path_greetings:
+            messages = state.get("messages", [])
+            latest_text = str(getattr(messages[-1], "content", "") or "") if messages else ""
+            greeting_reply = _match_simple_greeting(latest_text)
+            if greeting_reply:
+                updates["status"] = "completed"
+                updates["final_response"] = greeting_reply
         return updates
 
     def _llm_node(self, state: AgentState) -> dict[str, Any]:
@@ -166,6 +200,7 @@ class TalentFlowAgent:
         bounded_messages = messages[-(self.config.max_history_messages + self.config.max_tool_calls * 2) :]
         invoke_messages = [SystemMessage(content=system_prompt), *bounded_messages]
 
+        t_inf = perf_counter()
         try:
             response = self.bound_model.invoke(invoke_messages)
         except (TimeoutError, httpx.TimeoutException) as exc:
@@ -182,11 +217,24 @@ class TalentFlowAgent:
                 "status": "error",
                 "pending_tool_calls": [],
             }
+        inf_elapsed = round(perf_counter() - t_inf, 3)
 
         usage = getattr(response, "usage_metadata", None) or {}
         metadata = getattr(response, "response_metadata", None) or {}
         in_tok = int(usage.get("input_tokens", metadata.get("prompt_eval_count", 0)) or 0)
         out_tok = int(usage.get("output_tokens", metadata.get("eval_count", 0)) or 0)
+
+        timing = dict(state.get("timing_breakdown") or {})
+        load_s = round((metadata.get("load_duration") or 0) / 1e9, 3)
+        prompt_eval_s = round((metadata.get("prompt_eval_duration") or 0) / 1e9, 3)
+        timing["model_load_seconds"] = round(timing.get("model_load_seconds", 0.0) + load_s, 3)
+        timing["prompt_eval_seconds"] = round(timing.get("prompt_eval_seconds", 0.0) + prompt_eval_s, 3)
+        if inference_count == 0:
+            timing["first_inference_seconds"] = inf_elapsed
+        else:
+            timing["second_inference_seconds"] = round(
+                timing.get("second_inference_seconds", 0.0) + inf_elapsed, 3
+            )
 
         invalid_calls = getattr(response, "invalid_tool_calls", None) or []
         if invalid_calls:
@@ -211,6 +259,7 @@ class TalentFlowAgent:
                 "inference_count": inference_count + 1,
                 "input_tokens": int(state.get("input_tokens", 0)) + in_tok,
                 "output_tokens": int(state.get("output_tokens", 0)) + out_tok,
+                "timing_breakdown": timing,
                 "pending_tool_calls": [],
                 "final_response": str(getattr(response, "content", "") or "").strip(),
                 "status": "completed",
@@ -221,6 +270,7 @@ class TalentFlowAgent:
             "inference_count": inference_count + 1,
             "input_tokens": int(state.get("input_tokens", 0)) + in_tok,
             "output_tokens": int(state.get("output_tokens", 0)) + out_tok,
+            "timing_breakdown": timing,
             "pending_tool_calls": list(tool_calls),
         }
 
@@ -316,6 +366,7 @@ class TalentFlowAgent:
         sources = list(state.get("sources", []))
         unavailable_count = int(state.get("unavailable_tool_count", 0))
 
+        t_tools = perf_counter()
         batch_statuses: list[str] = []
         batch_messages: list[str] = []
 
@@ -345,6 +396,11 @@ class TalentFlowAgent:
                     tool_call_id=call_id,
                 )
             )
+        tool_elapsed = round(perf_counter() - t_tools, 3)
+        timing = dict(state.get("timing_breakdown") or {})
+        timing["tool_execution_seconds"] = round(
+            timing.get("tool_execution_seconds", 0.0) + tool_elapsed, 3
+        )
 
         updates: dict[str, Any] = {
             "messages": messages,
@@ -354,7 +410,45 @@ class TalentFlowAgent:
             "tool_results": tool_results,
             "sources": _dedupe_sources(sources),
             "unavailable_tool_count": unavailable_count,
+            "timing_breakdown": timing,
         }
+
+        # Deterministic factual fast-path for single-tool read-only job queries
+        if (
+            self.fast_path_factual_read
+            and len(tool_results) == 1
+            and tool_results[0].get("status") in {"ok", "success"}
+            and tool_results[0].get("tool_name") in {"get_job", "list_jobs"}
+            and isinstance(tool_results[0].get("data"), dict)
+        ):
+            data = tool_results[0]["data"]
+            lang = state.get("user_language", "fr")
+            if tool_results[0]["tool_name"] == "get_job":
+                updates["final_response"] = (
+                    f"Job offer {data.get('job_id')}: {data.get('job_title')} at "
+                    f"{data.get('company_name')}.\nDescription: {data.get('job_description')}"
+                    if lang == "en"
+                    else (
+                        f"Offre {data.get('job_id')} : {data.get('job_title')} chez "
+                        f"{data.get('company_name')}.\nDescription : {data.get('job_description')}"
+                    )
+                )
+                updates["status"] = "completed"
+                return updates
+            if tool_results[0]["tool_name"] == "list_jobs":
+                jobs = data.get("jobs", [])
+                lines = [
+                    f"- {j.get('job_id')}: {j.get('job_title')} ({j.get('company_name')})"
+                    for j in jobs
+                ]
+                header = (
+                    f"Showing {len(jobs)} of {data.get('total')} available job offers:"
+                    if lang == "en"
+                    else f"Voici {len(jobs)} offres disponibles sur {data.get('total')} :"
+                )
+                updates["final_response"] = header + "\n" + "\n".join(lines)
+                updates["status"] = "completed"
+                return updates
 
         # Performance & honesty fast-path: if ALL executed tools so far are
         # unavailable or unauthorized, return an honest response directly
@@ -450,7 +544,9 @@ class TalentFlowAgent:
 
     @staticmethod
     def _route_after_entities(state: AgentState) -> str:
-        return "final_response" if state.get("clarification_needed") else "llm"
+        if state.get("clarification_needed") or state.get("final_response"):
+            return "final_response"
+        return "llm"
 
     @staticmethod
     def _route_after_llm(state: AgentState) -> str:
@@ -591,6 +687,9 @@ class TalentFlowAgent:
             )
             mlflow_run_id = status.get("run_id")
 
+        timing_out = dict(final_state.get("timing_breakdown") or {})
+        timing_out["total_agent_seconds"] = latency
+
         return AgentResponse(
             conversation_id=str(final_state["conversation_id"]),
             reply=str(final_state.get("final_response", "")),
@@ -612,4 +711,5 @@ class TalentFlowAgent:
             validation_error_count=int(final_state.get("validation_error_count", 0)),
             unavailable_tool_count=int(final_state.get("unavailable_tool_count", 0)),
             mlflow_run_id=mlflow_run_id,
+            timing_breakdown=timing_out,
         )

@@ -152,7 +152,12 @@ class SessionListResponse(BaseModel):
 
 @lru_cache(maxsize=1)
 def get_assistant_agent() -> TalentFlowAgent:
-    return TalentFlowAgent(track_mlflow=False)
+    return TalentFlowAgent(
+        track_mlflow=False,
+        fast_path_unavailable=True,
+        fast_path_greetings=True,
+        fast_path_factual_read=True,
+    )
 
 
 @lru_cache(maxsize=1)

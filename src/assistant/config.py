@@ -72,7 +72,7 @@ class AssistantConfig:
         default_factory=lambda: _env_float("LLM_TIMEOUT", 180.0)
     )
     keep_alive: str = field(
-        default_factory=lambda: os.getenv("LLM_KEEP_ALIVE", "5m")
+        default_factory=lambda: os.getenv("LLM_KEEP_ALIVE", "15m")
     )
 
     # Assistant configuration

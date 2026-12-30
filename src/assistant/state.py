@@ -45,6 +45,7 @@ class AgentState(TypedDict, total=False):
     input_tokens: int
     output_tokens: int
     inference_count: int
+    timing_breakdown: dict[str, float]
 
     # Guardrail / clarification / error control flow
     blocked: bool
@@ -82,6 +83,7 @@ class AgentResponse(BaseModel):
     validation_error_count: int = 0
     unavailable_tool_count: int = 0
     mlflow_run_id: str | None = None
+    timing_breakdown: dict[str, float] = Field(default_factory=dict)
 
 
 def create_initial_state(
@@ -111,6 +113,13 @@ def create_initial_state(
         input_tokens=0,
         output_tokens=0,
         inference_count=0,
+        timing_breakdown={
+            "model_load_seconds": 0.0,
+            "prompt_eval_seconds": 0.0,
+            "first_inference_seconds": 0.0,
+            "tool_execution_seconds": 0.0,
+            "second_inference_seconds": 0.0,
+        },
         blocked=False,
         blocked_reason=None,
         clarification_needed=False,

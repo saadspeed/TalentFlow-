@@ -19,11 +19,16 @@ DEFAULT_LIST_JOBS_LIMIT = 10
 
 
 def default_postgres_connection(database_url: str | None = None):
-    """Open a read-only-intended psycopg connection using DATABASE_URL."""
+    """Open a read-only-intended psycopg connection using DATABASE_URL with timeouts."""
     url = database_url or os.getenv("DATABASE_URL")
     if not url or not url.strip():
         raise ValueError("DATABASE_URL environment variable is not configured.")
-    return psycopg.connect(url, row_factory=dict_row, connect_timeout=5)
+    return psycopg.connect(
+        url,
+        row_factory=dict_row,
+        connect_timeout=5,
+        options="-c statement_timeout=5000",
+    )
 
 
 class PostgresGetJobAdapter(ToolAdapter):
