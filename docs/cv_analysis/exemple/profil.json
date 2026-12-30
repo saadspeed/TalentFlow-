@@ -1,0 +1,123 @@
+{
+  "candidate_id": "cand_01482",
+  "skills": [
+    "strategic planning",
+    "Budgeting",
+    "Accounting",
+    "Leadership",
+    "QuickBooks",
+    "Payroll",
+    "ADP",
+    "Excel",
+    "financial statements",
+    "review financial statements",
+    "Human resources",
+    "Data entry",
+    "Auditing",
+    "evaluate information",
+    "internal auditing"
+  ],
+  "years_experience": 5.8,
+  "experience_is_estimated": true,
+  "experience_reference_date": "2015-07",
+  "internships": [],
+  "education": [
+    "Bachelor of Science: Business Administration"
+  ],
+  "job_titles": [
+    "Finance Director",
+    "Accountant"
+  ],
+  "esco_skill_ids": [
+    "949ced5f-7536-4614-ac60-563ffc91a2f2",
+    "21c5790c-0930-4d74-b3b0-84caf5af12ea",
+    "ecc18804-a466-40d9-98b4-fba5cd67dd4b",
+    "d5145a9a-602e-40bf-b3e1-f04cf9c3ef86",
+    "9d916d7c-89b3-4084-a6d9-e2b0b3091404",
+    "1973c966-f236-40c9-b2d4-5d71a89019be",
+    "4a460161-eaea-4fe2-bd0e-164ccc635be1",
+    "5f1d1319-7954-4a9b-90c7-57668e3a0d4b",
+    "e437eba1-3e22-41f2-8703-741e94785cba",
+    "6a536b36-c5c7-4d10-bf67-a4fb0f8549b2",
+    "db33c0f3-43ee-4ba3-ba47-9269ac837697",
+    "8804d963-5a31-4609-b5df-f741b7199fb7"
+  ],
+  "skill_details": [
+    {
+      "name": "strategic planning",
+      "skill_id": "949ced5f-7536-4614-ac60-563ffc91a2f2",
+      "esco_label": "strategic planning"
+    },
+    {
+      "name": "Budgeting",
+      "skill_id": "21c5790c-0930-4d74-b3b0-84caf5af12ea",
+      "esco_label": "manage budgets"
+    },
+    {
+      "name": "Accounting",
+      "skill_id": "ecc18804-a466-40d9-98b4-fba5cd67dd4b",
+      "esco_label": "accounting"
+    },
+    {
+      "name": "Leadership",
+      "skill_id": "d5145a9a-602e-40bf-b3e1-f04cf9c3ef86",
+      "esco_label": "leadership principles"
+    },
+    {
+      "name": "QuickBooks",
+      "skill_id": null,
+      "esco_label": null
+    },
+    {
+      "name": "Payroll",
+      "skill_id": "9d916d7c-89b3-4084-a6d9-e2b0b3091404",
+      "esco_label": "manage payroll"
+    },
+    {
+      "name": "ADP",
+      "skill_id": null,
+      "esco_label": null
+    },
+    {
+      "name": "Excel",
+      "skill_id": "1973c966-f236-40c9-b2d4-5d71a89019be",
+      "esco_label": "use spreadsheets software"
+    },
+    {
+      "name": "financial statements",
+      "skill_id": "4a460161-eaea-4fe2-bd0e-164ccc635be1",
+      "esco_label": "financial statements"
+    },
+    {
+      "name": "review financial statements",
+      "skill_id": "5f1d1319-7954-4a9b-90c7-57668e3a0d4b",
+      "esco_label": "interpret financial statements"
+    },
+    {
+      "name": "Human resources",
+      "skill_id": "e437eba1-3e22-41f2-8703-741e94785cba",
+      "esco_label": "human resource management"
+    },
+    {
+      "name": "Data entry",
+      "skill_id": null,
+      "esco_label": null
+    },
+    {
+      "name": "Auditing",
+      "skill_id": "6a536b36-c5c7-4d10-bf67-a4fb0f8549b2",
+      "esco_label": "audit techniques"
+    },
+    {
+      "name": "evaluate information",
+      "skill_id": "db33c0f3-43ee-4ba3-ba47-9269ac837697",
+      "esco_label": "critically evaluate information and its sources"
+    },
+    {
+      "name": "internal auditing",
+      "skill_id": "8804d963-5a31-4609-b5df-f741b7199fb7",
+      "esco_label": "internal auditing"
+    }
+  ],
+  "analysis_version": "c3-rules-4+f7303d1580a2"
+}

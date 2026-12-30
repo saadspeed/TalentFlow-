@@ -6,10 +6,12 @@ Le lexique se construit une fois par processus, à partir des lignes de la table
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import spacy
@@ -20,6 +22,7 @@ from spacy.util import compile_infix_regex, compile_prefix_regex, compile_suffix
 from src.cv_analysis.domain import Span
 
 TERMS_FILE = Path(__file__).with_name("extra_terms.txt")
+DATA = Path(__file__).resolve().parents[2] / "data" / "processed"
 
 # « Python (computer programming) » : les CV écrivent « Python ».
 _QUALIFIER = re.compile(r"\s*\([^()]*\)\s*$")
@@ -217,3 +220,16 @@ class Lexicon:
         spans = filter_spans(self._matcher(doc, as_spans=True))
         mentions = [((s.start_char, s.end_char), self.entries[s.label_]) for s in spans]
         return [(span, entry) for span, entry in mentions if not entry.exact_case or text[slice(*span)] == entry.surface]
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    csv.field_size_limit(10_000_000)
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+@lru_cache(maxsize=1)
+def load_lexicons(data: Path = DATA) -> tuple[Lexicon, Lexicon]:
+    """Compétences et métiers ESCO, lus dans ``data/processed/``. Construits une fois : plusieurs secondes."""
+    skills = Lexicon.from_rows(read_csv(data / "skills" / "esco_skills_clean.csv"), load_extra_terms())
+    occupations = Lexicon.from_rows(read_csv(data / "skills" / "esco_occupations_clean.csv"), id_column="occupation_id")
+    return skills, occupations

@@ -49,7 +49,7 @@ def test_spellings_of_one_tool_share_the_esco_concept():
 
 def test_examples_of_a_concept_stay_distinct_skills():
     """ESCO range Ada et Lua sous le même concept : la fiche doit montrer les deux."""
-    profile = analyze_cv("x", "Ada, Lua", Lexicon.from_rows([row("prog", "computer programming", "Ada | Lua")]), REFERENCE)
+    profile = analyze_cv("Ada, Lua", "x", Lexicon.from_rows([row("prog", "computer programming", "Ada | Lua")]), REFERENCE)
     assert public_analysis(profile)["skills"] == ["Ada", "Lua"]
     assert public_analysis(profile)["esco_normalized_skills"] == ["computer programming"]
 
@@ -62,7 +62,7 @@ def test_false_friends_found_in_the_real_resumes():
     )  # fmt: skip
 
     def skills(text):
-        return public_analysis(analyze_cv("x", text, lexicon, REFERENCE))["skills"]
+        return public_analysis(analyze_cv(text, "x", lexicon, REFERENCE))["skills"]
 
     assert skills("Executive Chef, AP/AR, ADA and FMLA, the rest of the team, class of Spring 2014") == []
     assert skills("Java, Spring, REST") == ["Java", "Spring", "REST API"]
@@ -78,7 +78,7 @@ def test_plural_and_singular_are_shown_once():
 
 def test_general_words_count_only_in_a_skills_section():
     lexicon = Lexicon.from_rows([], [("~ Sales", "Selling"), ("Python",)])
-    profile = analyze_cv("x", "Increased sales by 20%.\nSkills\nSelling, Python", lexicon, REFERENCE)
+    profile = analyze_cv("Increased sales by 20%.\nSkills\nSelling, Python", "x", lexicon, REFERENCE)
     assert public_analysis(profile)["skills"] == ["Sales", "Python"]
 
 

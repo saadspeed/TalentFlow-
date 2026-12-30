@@ -10,7 +10,6 @@ chaque changement de données ou d'``ANALYSIS_VERSION``, et après un ``dvc repr
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import date
@@ -18,24 +17,26 @@ from pathlib import Path
 from typing import Any
 
 from src.cv_analysis.domain import CvProfile, Status
-from src.cv_analysis.lexicon import Lexicon, load_extra_terms
+from src.cv_analysis.lexicon import DATA, Lexicon, load_lexicons, read_csv
 from src.cv_analysis.service import analyze_candidate, public_analysis
-
-DATA = Path(__file__).resolve().parents[2] / "data" / "processed"
 
 
 def search_profile(profile: CvProfile) -> dict[str, Any]:
     """Un candidat au format de C2. ``years_experience`` est le nom de C2 pour ``experience_years``."""
     public = public_analysis(profile)
-    ids = (fact.skill_id for fact in profile.skills_with(Status.ACCEPTED) if fact.skill_id)
+    accepted = profile.skills_with(Status.ACCEPTED)
     titles = {position.label.casefold(): position.label for position in reversed(profile.positions)}
     return {
         "candidate_id": public["candidate_id"],
         "skills": public["skills"],
         "years_experience": public["experience_years"],
+        "experience_is_estimated": public["experience_is_estimated"],
+        "experience_reference_date": public["experience_reference_date"],
+        "internships": public["internships"],
         "education": public["education"],
         "job_titles": list(titles.values())[::-1],
-        "esco_skill_ids": list(dict.fromkeys(ids)),
+        "esco_skill_ids": list(dict.fromkeys(fact.skill_id for fact in accepted if fact.skill_id)),
+        "skill_details": [{"name": f.name, "skill_id": f.skill_id, "esco_label": f.esco_label} for f in accepted],
         "analysis_version": f"{profile.version}+{profile.lexicon_version}",
     }
 
@@ -47,12 +48,6 @@ def export_profiles(
         yield search_profile(analyze_candidate(row, lexicon, today, occupations))
 
 
-def _read(path: Path) -> list[dict[str, str]]:
-    csv.field_size_limit(10_000_000)
-    with path.open(encoding="utf-8-sig", newline="") as file:
-        return list(csv.DictReader(file))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=DATA, help="dossier data/processed")
@@ -60,9 +55,8 @@ def main() -> None:
     args = parser.parse_args()
     output = args.output or args.data / "resumes" / "candidates_enriched.json"
 
-    lexicon = Lexicon.from_rows(_read(args.data / "skills" / "esco_skills_clean.csv"), load_extra_terms())
-    occupations = Lexicon.from_rows(_read(args.data / "skills" / "esco_occupations_clean.csv"), id_column="occupation_id")
-    profiles = list(export_profiles(_read(args.data / "resumes" / "resumes_clean.csv"), lexicon, occupations, date.today()))
+    lexicon, occupations = load_lexicons(args.data)
+    profiles = list(export_profiles(read_csv(args.data / "resumes" / "resumes_clean.csv"), lexicon, occupations, date.today()))
 
     partial = output.with_suffix(".tmp")  # C2 ne lit jamais un fichier à moitié écrit
     partial.write_text(json.dumps(profiles, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -60,7 +60,13 @@ _STUDY_CUE = re.compile(
     r"|b\.?tech|b\.?sc|m\.?sc|phd|doctorat|formation|études|student|étudiante?|certification\w*|gpa)\b",
     re.IGNORECASE,
 )
-_INTERNSHIP_CUE = re.compile(r"\b(?:intern|internship|stagiaire|stage|alternance|alternante?|apprentice\w*|apprentissage)\b", re.IGNORECASE)
+# « stage » est aussi un mot anglais (« stage costumes », « sound stage ») : il faut un début de phrase ou un mot français devant.
+_INTERNSHIP_CUE = re.compile(
+    r"\b(?:intern|internship|stagiaire|alternance|alternante?|apprentice\w*|apprentissage)\b"
+    r"|(?:(?:^|[\n.;:,(–-])\s*|\b(?:en|un|mon|de|du|le|ce|mes|des|ces|les)\s+)stages?\b"
+    r"(?!\s+(?:hands?|managers?|management|crew|directors?|technicians?|lighting|costumes?|actors?)\b)",
+    re.IGNORECASE,
+)
 _LINE_BREAK = re.compile(r"\n|[.;](?=\s)")
 
 
@@ -87,6 +93,13 @@ def _read(match: re.Match[str], tag: str) -> tuple[int, bool] | None:
     return month_index(int(match[f"y4{tag}"]), 1), True
 
 
+def _whole_words(text: str, end: int) -> int:
+    """Recule jusqu'à une fin de mot : coupé, « internal » se lirait « intern »."""
+    while 0 < end < len(text) and text[end - 1].isalnum() and text[end].isalnum():
+        end -= 1
+    return end
+
+
 def _kind(text: str, span: tuple[int, int], layout: sections.Sections) -> PeriodKind:
     section = layout.at(span[0])
     if section == sections.EDUCATION:
@@ -95,7 +108,7 @@ def _kind(text: str, span: tuple[int, int], layout: sections.Sections) -> Period
         return PeriodKind.INTERNSHIP
     begin = max((m.end() for m in _LINE_BREAK.finditer(text, max(0, span[0] - 150), span[0])), default=max(0, span[0] - 150))
     stop = _LINE_BREAK.search(text, span[1], span[1] + 100)
-    context = text[begin : stop.start() if stop else span[1] + 100]
+    context = text[begin : stop.start() if stop else _whole_words(text, span[1] + 100)]
     if section == sections.EXPERIENCE or _WORK_CUE.search(context):
         return PeriodKind.INTERNSHIP if _INTERNSHIP_CUE.search(context) else PeriodKind.WORK
     if _STUDY_CUE.search(context):
@@ -149,7 +162,7 @@ def merged_months(periods: Iterable[Period]) -> int:
 def total_experience(periods: Iterable[Period], reference: int) -> tuple[int | None, ExperienceStatus]:
     """Total professionnel, ou None si le texte ne permet pas de l'établir.
 
-    Les stages sont repérés mais exclus, en attendant la règle de l'équipe.
+    Les stages sont exclus : ils sont listés à part (règle validée par C1 le 30/12/2026).
     """
     work = [p for p in periods if p.kind is PeriodKind.WORK]
     if not work:

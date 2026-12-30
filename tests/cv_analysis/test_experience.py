@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from src.cv_analysis.domain import ExperienceStatus, PeriodKind
-from src.cv_analysis.service import analyze_candidate
+from src.cv_analysis.service import analyze_candidate, public_analysis
 
 
 def test_overlapping_missions_are_counted_once(analyze):
@@ -104,3 +104,50 @@ def test_planned_training_does_not_open_the_education_section(analyze):
 
 def test_section_title_after_a_sentence(analyze):
     assert analyze("Bon niveau en SQL. Expérience\nDéveloppeur web, mars 2021 – septembre 2023").experience_months == 30
+
+
+def test_a_word_cut_by_the_reading_window_is_not_an_internship(analyze):
+    """Le contexte s'arrête 100 caractères après la date, ici au milieu de « internal »."""
+    profile = analyze("Experience\nEngineer Jul 2001 to Jul 2011 " + "a " * 46 + " internal customers")
+    assert [p.kind for p in profile.periods] == [PeriodKind.WORK]
+    assert profile.experience_months == 120
+
+
+@pytest.mark.parametrize(
+    "source, dates, estimated",
+    [("Resume.csv", "Jan 2013 - Present", True), ("Resume.csv", "Jan 2013 - Jan 2015", False), ("upload", "Jan 2025 - Present", False)],
+)
+def test_a_supposed_end_date_is_reported_as_an_estimate(lexicon, source, dates, estimated):
+    row = {"candidate_id": "x", "source_dataset": source, "resume_text": f"Experience\nAnalyst {dates}"}
+    result = public_analysis(analyze_candidate(row, lexicon, date(2026, 12, 1)))
+    assert result["experience_is_estimated"] is estimated
+    assert result["experience_reference_date"] == ("2015-07" if estimated else None)
+
+
+@pytest.mark.parametrize(
+    ("line", "internships"),
+    [
+        ("Managed timelines for stage costumes, Jan 2010 - Jan 2012", 0),
+        ("Stage Manager, Jan 2010 - Jan 2012", 0),
+        ("Stage développeur Python, Jan 2010 - Jan 2012", 1),
+        ("Développeur en stage, Jan 2010 - Jan 2012", 1),
+    ],
+)
+def test_the_english_word_stage_is_not_an_internship(analyze, line, internships):
+    profile = analyze(f"Experience\n{line}")
+    assert len(public_analysis(profile)["internships"]) == internships
+    assert (profile.experience_months == 24) == (internships == 0)
+
+
+def test_internships_are_listed_apart_from_the_total(analyze):
+    result = public_analysis(
+        analyze(
+            "Experience\nAnalyst, Jan 2020 - Jan 2022\nIntern, Jun 2018 - Sep 2018\nIntern, 2016 - 2016\nIntern since Oct 2026"
+        )
+    )
+    assert result["experience_years"] == 2.0
+    assert result["internships"] == [
+        {"start": "2018-06", "end": "2018-09", "months": 3},
+        {"start": "2016", "end": "2016", "months": None},
+        {"start": "2026-10", "end": None, "months": None},
+    ]
