@@ -1,0 +1,32 @@
+{
+  "registered_name": "talentflow-llama31-8b",
+  "model_version_tag": "v3_threads6",
+  "module": "llm",
+  "runtime_provider": "ollama",
+  "model_identifier": "llama3.1:8b",
+  "ollama_digest": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e",
+  "quantization_level": "Q4_K_M",
+  "parameter_size": "8.0B",
+  "inference_config": {
+    "temperature": 0.0,
+    "num_ctx": 2048,
+    "num_predict": 256,
+    "num_thread": 6,
+    "seed": 42,
+    "timeout": 180.0
+  },
+  "prompt_profile": "optimized",
+  "git_commit": "ed19d564db2d4b04cc1dde9b428137bf84416275",
+  "dvc_raw_md5": "320403eaed146aa6a4b87bf2bbf4b209.dir",
+  "dvc_processed_md5": "bfd154a1b0e9e76e1be2ec6aeef94fe8.dir",
+  "dataset_sha256": "1099d32cd6629e308b6e2e0b5bc6d4a5ffae3bf5f37b4de6b16c6bfe3b2b1dc3",
+  "evaluation_run_id": "a2f2db9aaff8400c8c6fabedf914b923",
+  "metrics_summary": {
+    "dev70_normalized_exact_match_rate": 0.9857,
+    "test30_tool_accuracy": 0.875,
+    "test30_normalized_exact_match_rate": 0.8667,
+    "test30_validation_error_rate": 0.0,
+    "test30_unavailable_tool_honesty_rate": 1.0
+  },
+  "created_at_utc": "2026-12-30T09:23:48Z"
+}
