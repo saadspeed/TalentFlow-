@@ -24,11 +24,11 @@ _KNOWLEDGE = (
     r"|expérience|connaissances?|notions?|maîtrise|pratique|compétences?)"
 )
 _NEGATION = re.compile(
-    rf"\b(?:no|without|lack(?:s|ing)?(?:\s+of)?|zero|aucune?s?|sans)\s+(?:\w+\s+){{0,2}}?{_KNOWLEDGE}\b"
+    rf"\b(?:no|without|lack(?:s|ing)?(?:\s+of)?|zero|aucune?s?|sans)\s+(?:\w+\s+){{0,2}}?(?!(?-i:Skills)\b){_KNOWLEDGE}\b"  # « no restriction Skills Python » : un titre
     r"(?!\s+(?:is\s+|are\s+)?(?:required|needed|necessary|requise?|nécessaire))"
     r"|\bnot\s+(?:yet\s+|very\s+|really\s+)?(?:familiar|experienced|proficient|skilled|comfortable|used|worked|trained)\b"
     r"|\b(?:never|haven['’]?t|hasn['’]?t|have\s+not|has\s+not)\s+(?:yet\s+)?(?:used|worked|touched|practi[cs]ed|learned|tried)\b"
-    r"|\b(?:don['’]?t|do\s+not|does\s+not|doesn['’]?t)\s+(?:know|master|use)\b"
+    r"|(?<!\bwho\s)\b(?:don['’]?t|do\s+not|does\s+not|doesn['’]?t)\s+(?:know|master|use)\b"
     r"|\bjamais\s+(?:utilisé|travaillé|pratiqué|touché|appris)e?s?\b"
     r"|\bpas\s+(?:encore\s+)?(?:utilisé|travaillé|pratiqué|appris)e?s?\b"
     rf"|\bpas\s+(?:encore\s+)?(?:d['’]\s?|de\s+){_KNOWLEDGE}\b"
@@ -49,8 +49,8 @@ _PLAN = re.compile(
     r"|\ben\s+cours\s+d['’]apprentissage\b|\bà\s+apprendre\b|\b(?:prochaine|future)\s+(?:formation|certification)\b",
     _I,
 )
-_TRAINING = re.compile(r"\b(?:formation|certification|training|course|cours|apprentissage)\b[^,;]*$", _I)
-_SCHEDULED = re.compile(r"^[^,;]*?\b(?:prévue?s?|planned|scheduled|upcoming|à\s+venir|envisagée?s?)\b", _I)
+_TRAINING = re.compile(r"\b(?:formation|certification|training|course|cours|apprentissage)\b[^,;]{0,30}$", _I)
+_SCHEDULED = re.compile(r"^[^,;]{0,30}?\b(?:prévue?s?|planned|scheduled|upcoming|à\s+venir|envisagée?s?)\b", _I)
 
 _CONTRAST = re.compile(r"\b(?:but|however|although|though|mais|cependant|toutefois|par\s+contre|en\s+revanche)\b", _I)
 _LINK = re.compile(r"\s*(?:,|/|\bas\s+well\s+as\b|\b(?:and|et|or|nor|ou|ni)\b)\s*", _I)

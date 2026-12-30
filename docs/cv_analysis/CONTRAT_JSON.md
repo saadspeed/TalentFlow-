@@ -6,7 +6,7 @@
 | Saad (interface) | La réponse de `GET /api/candidates/{candidate_id}/analysis`, partie 2 |
 | Tout le monde | Les règles communes et les hypothèses, parties 3 et 4 |
 
-Version décrite : `c3-rules-4`.
+Version décrite : `c3-rules-5`.
 
 ## 1. Le fichier `candidates_enriched.json`
 
@@ -43,7 +43,7 @@ Exemple réel, `cand_02361` (jeu public `Resume.csv`, CC0) :
     {"name": "control systems", "skill_id": "4ff549c3-daa5-4def-9916-301c7bdf13b8", "esco_label": "control systems"},
     {"name": "Customer service", "skill_id": "15a33d76-4640-438d-ae64-fdc0c1d3eebc", "esco_label": "customer service"}
   ],
-  "analysis_version": "c3-rules-4+f7303d1580a2"
+  "analysis_version": "c3-rules-5+f7303d1580a2"
 }
 ```
 
@@ -69,7 +69,7 @@ Exemple réel, `cand_02361` (jeu public `Resume.csv`, CC0) :
 | `skill_id` | L'identifiant ESCO, ou `null`. C'est la clé `skills.skill_id` et `occupation_skills.skill_id` de la base. |
 | `esco_label` | Le libellé officiel ESCO, ou `null`. Les deux sont `null` ensemble. |
 
-Contrôle sur les 2 647 profils : 52 374 compétences, dont 38 149 reliées à 1 611 identifiants différents. Tous
+Contrôle sur les 2 647 profils : 52 376 compétences, dont 38 150 reliées à 1 611 identifiants différents. Tous
 existent dans `esco_skills_clean.csv`, avec le même libellé, et 1 518 sont liés à au moins un métier dans
 `esco_relations_clean.csv`, la source de `occupation_skills`.
 

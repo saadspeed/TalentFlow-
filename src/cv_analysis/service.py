@@ -22,7 +22,7 @@ from src.cv_analysis.lexicon import Lexicon, load_lexicons
 from src.cv_analysis.sections import EDUCATION, Sections
 from src.cv_analysis.skills import extract_skills
 
-ANALYSIS_VERSION = "c3-rules-4"
+ANALYSIS_VERSION = "c3-rules-5"
 """À incrémenter dès qu'une règle change un résultat : C2 et C5 s'en servent pour savoir quoi recalculer."""
 
 ARCHIVES = frozenset({"Resume.csv", "UpdatedResumeDataSet.txt"})

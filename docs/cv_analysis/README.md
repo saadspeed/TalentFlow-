@@ -169,7 +169,7 @@ durée non trouvée. Sur les 7 CV où elle est impossible à dire, le module n'i
 - **Qui a annoté : une IA (Claude), pas un humain.** Elle a aussi écrit les règles. Elle n'a pas vu la réponse du
   module avant de noter, mais ses choix peuvent favoriser le module. Un humain doit relire ces annotations.
 - **Méthode.** 40 CV tirés au hasard une seule fois et réservés à cette mesure. Un passage de 1 500 caractères par CV
-  pour les compétences ; le CV entier pour les diplômes et la durée. Une seule notation, règles figées (`c3-rules-3+f7303d1580a2`). La version 4 donne exactement les mêmes réponses sur ces 40 CV. Le
+  pour les compétences ; le CV entier pour les diplômes et la durée. Une seule notation, règles figées (`c3-rules-3+f7303d1580a2`). Les versions 4 et 5 donnent exactement les mêmes réponses sur ces 40 CV. Le
   vocabulaire vient en partie des mots fréquents du corpus entier : le score peut en profiter un peu.
 - **Lecture.** Une compétence affichée est juste environ 8 fois sur 10. Mais le module en manque plus de la
   moitié. Une compétence absente du profil peut donc être dans le CV : le matching doit dire « à vérifier ».
@@ -228,6 +228,7 @@ faut tirer un nouveau lot de test.
 - Pas de lemmatisation : une compétence reformulée (« managed several projects ») est manquée.
 - La qualité des métiers n'est pas mesurée. ESCO n'a pas tous les intitulés : « Systems Manager » est manqué.
 - Une compétence simplement citée peut être comptée : le module ne juge pas le niveau.
+- Les négations sont très rares dans ces CV : leur effet sur le résultat est faible.
 - Le module rapporte ce que le CV affirme. Il ne vérifie pas que c'est vrai.
 - Le premier appel construit le lexique : 4 à 10 s selon la charge. C1 peut appeler `get_lexicon()` au démarrage.
 - `PHONE_RE` (`scripts/preprocessing/clean_resumes.py`) masque aussi des dates : 77 masques contiennent une
