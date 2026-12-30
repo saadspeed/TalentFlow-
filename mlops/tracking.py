@@ -70,6 +70,11 @@ class TrackingManager:
         "agent_validation_error_count",
         "agent_blocked_count",
         "agent_inference_count",
+        # Phase 7 FastAPI & memory observability metrics
+        "api_response_time_seconds",
+        "agent_timeout_count",
+        "agent_service_failure_count",
+        "agent_memory_used",
     }
 
     RATE_METRICS = {

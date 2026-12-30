@@ -1,14 +1,37 @@
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from psycopg import OperationalError
 
 from backend.database import get_connection
+from backend.routers.assistant import router as assistant_router
 
 app = FastAPI(
     title="TalentFlow AI API",
     description="Backend de la plateforme intelligente de recrutement",
     version="1.0.0"
 )
+
+_cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://127.0.0.1:5173,http://localhost:5173",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Recruiter-Id"],
+)
+
+app.include_router(assistant_router)
 
 
 @app.get("/")
