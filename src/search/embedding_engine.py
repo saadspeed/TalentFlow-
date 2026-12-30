@@ -200,6 +200,12 @@ class E5EmbeddingEngine:
             return np.zeros((0, self.expected_dim), dtype=np.float32)
         self.load_model()
         assert self._model is not None
+        # Garantir systématiquement la longueur maximale réelle avant chaque encodage
+        self._model.max_seq_length = self.max_seq_length
+        if int(getattr(self._model, "max_seq_length", self.max_seq_length)) != self.max_seq_length:
+            raise ValueError(
+                f"Impossible d'appliquer max_seq_length={self.max_seq_length} au modèle chargé."
+            )
         embeddings = self._model.encode(
             list(texts),
             batch_size=batch_size or self.batch_size,

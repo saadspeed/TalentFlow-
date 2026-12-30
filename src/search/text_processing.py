@@ -278,3 +278,109 @@ def extract_known_skills(text: str) -> list[str]:
             found.append(canonical)
 
     return found
+
+
+# Motifs de négation ou de simple souhait/formation future (FR & EN)
+_NEGATION_OR_PLANNED_RE = re.compile(
+    r"""
+    \b(?:
+        no\s+experience\s+(?:in|with|of)
+        | without\s+(?:any\s+)?(?:experience\s+(?:in|with)\s+)?
+        | not\s+(?:familiar|experienced|proficient)\s+with
+        | lack(?:s|ing)?\s+(?:experience\s+(?:in|with)\s+)?
+        | never\s+used
+        | planning\s+to\s+learn
+        | plan\s+to\s+learn
+        | want(?:s)?\s+to\s+learn
+        | willing\s+to\s+learn
+        | interested\s+in\s+learning
+        | eager\s+to\s+learn
+        | hoping\s+to\s+learn
+        | will\s+learn
+        | currently\s+learning
+        | learning\s+basics\s+of
+        | sans\s+(?:experience\s+(?:en|avec)\s+)?
+        | pas\s+d['’]?\s*experience\s+(?:en|avec|de)
+        | pas\s+de\s+(?:maitrise|connaissance)\s+(?:de|en|du)
+        | aucune\s+(?:experience|connaissance|maitrise)\s+(?:en|avec|de|du)
+        | ne\s+maitrise\s+pas
+        | souhaite\s+apprendre
+        | envisage\s+d['’]?\s*apprendre
+        | prevoi[ts]\s+d['’]?\s*apprendre
+        | en\s+cours\s+d['’]?\s*apprentissage\s+(?:de|du)
+        | compte\s+apprendre
+    )\b
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def _skill_boundary_pattern(skill: str) -> re.Pattern[str]:
+    """Construit une regex avec frontières strictes pour une compétence technique.
+
+    Garantit notamment :
+    - `Java` ne correspond pas à `JavaScript`
+    - `C` ne correspond pas à `Accounting`, `C++` ni `C#`
+    - `C++`, `C#`, `.NET`, `Node.js` sont préservés exactement.
+    """
+    norm = normalize_text(skill)
+    if not norm:
+        return re.compile(r"(?!x)x")
+    escaped = re.escape(norm)
+    # Frontière gauche et droite qui interdit les caractères alphanumériques et +/#/. collés
+    left = r"(?<![a-z0-9_+#])" if not norm.startswith(".") else r"(?<![a-z0-9_+#])"
+    right = r"(?![a-z0-9_+#])"
+    # Cas particulier : `.net` ne doit pas matcher `something.network`
+    if norm == ".net":
+        return re.compile(r"(?<![a-z0-9_])\.net(?![a-z0-9_])")
+    # Cas particulier : `c` ne doit pas matcher `c++` ou `c#`
+    if norm == "c":
+        return re.compile(r"(?<![a-z0-9_])c(?![a-z0-9_+#])")
+    return re.compile(f"{left}{escaped}{right}")
+
+
+def _is_occurrence_negated_or_planned(norm_text: str, start: int, end: int) -> bool:
+    """Indique si une occurrence de compétence est niée ou prévue en formation future."""
+    # Inspecte uniquement la clause locale précédant la compétence (jusqu'à la ponctuation)
+    lookback = norm_text[max(0, start - 70) : start]
+    # Coupe au dernier séparateur de proposition forte
+    clause = re.split(r"[.;\n!?()]", lookback)[-1]
+    return bool(_NEGATION_OR_PLANNED_RE.search(clause))
+
+
+def text_contains_skill(text: str, skill: str, *, require_attested: bool = True) -> bool:
+    """Vérifie avec frontières strictes si `skill` apparaît de façon attestée dans `text`."""
+    norm_text = normalize_text(text)
+    if not norm_text:
+        return False
+    pattern = _skill_boundary_pattern(skill)
+    for match in pattern.finditer(norm_text):
+        if not require_attested:
+            return True
+        if not _is_occurrence_negated_or_planned(norm_text, match.start(), match.end()):
+            return True
+    return False
+
+
+def skills_match_exact(required_skill: str, candidate_skill: str) -> bool:
+    """Compare deux libellés de compétences de façon exacte (avec résolution d'alias)."""
+    r_norm = normalize_text(required_skill)
+    c_norm = normalize_text(candidate_skill)
+    if not r_norm or not c_norm:
+        return False
+    r_canon = CANONICAL_TECH_TERMS.get(r_norm, _ALIASES.get(r_norm, r_norm)).lower()
+    c_canon = CANONICAL_TECH_TERMS.get(c_norm, _ALIASES.get(c_norm, c_norm)).lower()
+    if r_canon == c_canon:
+        return True
+    # Tolère une correspondance exacte sur frontière (ex: "Python (computer programming)" ESCO)
+    # mais interdit "Java" <-> "JavaScript" ou "C" <-> "Accounting" / "C++".
+    return bool(_skill_boundary_pattern(r_norm).search(c_norm))
+
+
+def extract_attested_skills(text: str) -> list[str]:
+    """Extrait les compétences techniques connues effectivement attestées (non niées/prévues)."""
+    found: list[str] = []
+    for skill in extract_known_skills(text):
+        if text_contains_skill(text, skill, require_attested=True):
+            found.append(skill)
+    return found

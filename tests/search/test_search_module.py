@@ -215,8 +215,10 @@ def test_extract_known_skills() -> None:
 def test_bm25_ranking_and_category_filter(sample_candidates: list[CandidateProfile]) -> None:
     engine = BM25SearchEngine(sample_candidates, k1=1.5, b=0.75)
     hits = engine.search("Python SQL FastAPI backend", top_k=3)
-    assert len(hits) == 3
+    # Seuls 2 candidats du fixture contiennent réellement au moins un terme de la requête
+    assert len(hits) == 2
     assert hits[0][0] == "cand_00001"
+    assert hits[1][0] == "cand_00002"
 
     hr_hits = engine.search("recruitment HRIS", top_k=5, category="HR")
     assert len(hr_hits) == 1
@@ -476,3 +478,288 @@ def test_real_corpus_bm25_smoke() -> None:
     hits = engine.search("Python SQL Docker AWS", top_k=5)
     assert len(hits) == 5
     assert len({cid for cid, _ in hits}) == 5
+
+
+# ---------------------------------------------------------------------------
+# 10. Tests de non-régression de l'audit indépendant (défauts 1 à 8)
+# ---------------------------------------------------------------------------
+
+
+def test_regression_dataset_fingerprint_detects_content_change() -> None:
+    from src.search.data_loader import dataset_fingerprint
+
+    c1 = [CandidateProfile(candidate_id="c1", category="IT", resume_text="Python SQL")]
+    c2 = [CandidateProfile(candidate_id="c1", category="IT", resume_text="Golang GCP")]  # même longueur !
+    c3 = [CandidateProfile(candidate_id="c1", category="HR", resume_text="Python SQL")]  # catégorie changée
+    c4 = [CandidateProfile(candidate_id="c1", category="IT", resume_text="Python SQL", skills=["Python"])]
+
+    f1 = dataset_fingerprint(c1)["corpus_sha256"]
+    f2 = dataset_fingerprint(c2)["corpus_sha256"]
+    f3 = dataset_fingerprint(c3)["corpus_sha256"]
+    f4 = dataset_fingerprint(c4)["corpus_sha256"]
+
+    assert f1 != f2
+    assert f1 != f3
+    assert f1 != f4
+
+
+def test_regression_skill_filters_no_false_positives() -> None:
+    js_cand = CandidateProfile(
+        candidate_id="js1",
+        category="INFORMATION_TECHNOLOGY",
+        resume_text="Frontend engineer with JavaScript, React and TypeScript.",
+    )
+    acc_cand = CandidateProfile(
+        candidate_id="ac1",
+        category="ACCOUNTANT",
+        resume_text="Senior Accounting manager specializing in GAAP audit.",
+    )
+    cpp_cand = CandidateProfile(
+        candidate_id="cpp1",
+        category="ENGINEERING",
+        resume_text="Embedded engineer using C++, C# and .NET.",
+    )
+
+    # Java ne doit PAS matcher JavaScript
+    assert candidate_matches_filters(js_cand, parse_filters({"skills": ["Java"]})) is False
+    # C ne doit PAS matcher Accounting ni C++ / C#
+    assert candidate_matches_filters(acc_cand, parse_filters({"skills": ["C"]})) is False
+    assert candidate_matches_filters(cpp_cand, parse_filters({"skills": ["C"]})) is False
+    # C++, C# et .NET doivent être préservés exactement
+    assert candidate_matches_filters(cpp_cand, parse_filters({"skills": ["C++", "C#", ".NET"]})) is True
+
+
+def test_regression_matched_skills_no_padding_and_negation() -> None:
+    from src.search.explanation import build_match_explanation
+
+    cand = CandidateProfile(
+        candidate_id="c_neg",
+        category="INFORMATION_TECHNOLOGY",
+        resume_text=(
+            "Developer experienced with Python and SQL. "
+            "No experience with Kubernetes. "
+            "Planning to learn Rust and currently learning Go. "
+            "Also knows Docker and AWS."
+        ),
+    )
+    _, _, matched = build_match_explanation(
+        "Python Kubernetes Rust Go",
+        cand,
+        mode="hybrid",
+    )
+    # Seul Python est demandé ET attesté (pas Docker/AWS en remplissage, pas Kubernetes nié, pas Rust/Go prévus)
+    assert matched == ["Python"]
+
+
+def test_regression_alpha_harmonized_across_config_and_fusion() -> None:
+    from src.search.config import DEFAULT_CONFIG
+    from src.search.schemas import DetailedSearchResponse
+
+    assert DEFAULT_CONFIG.default_alpha == 0.85
+    assert DetailedSearchResponse(query="test").alpha == 0.85
+
+
+def test_regression_faiss_multichunk_progressive_topk() -> None:
+    dim = 768
+    rng = np.random.default_rng(123)
+    # 120 segments appartenant au même candidat c_big, puis 5 candidats distincts
+    n_big = 120
+    embs = l2_normalize(rng.standard_normal((n_big + 5, dim)).astype(np.float32))
+    q = embs[0:1]
+    # Rendre les 120 premiers segments quasi-identiques à la requête
+    for i in range(n_big):
+        embs[i] = l2_normalize(q[0] + 0.001 * embs[i])[0]
+    mapping = [
+        {"vector_id": i, "candidate_id": "c_big", "category": "IT", "chunk_index": i, "total_chunks": n_big}
+        for i in range(n_big)
+    ] + [
+        {"vector_id": n_big + j, "candidate_id": f"c_{j}", "category": "IT", "chunk_index": 0, "total_chunks": 1}
+        for j in range(5)
+    ]
+
+    mgr = FAISSIndexManager(dimension=dim)
+    mgr.build(embs, mapping)
+    hits = mgr.search(q, top_k=4)
+    ids = [cid for cid, _ in hits]
+    assert len(ids) == 4
+    assert len(set(ids)) == 4
+
+
+def test_regression_faiss_strict_load_rejects_bad_metadata(tmp_path: Path) -> None:
+    dim = 768
+    embs = _make_fake_embeddings(2, dim=dim, seed=1)
+    mapping = [
+        {"vector_id": 0, "candidate_id": "c1", "category": "IT"},
+        {"vector_id": 1, "candidate_id": "c2", "category": "HR"},
+    ]
+    mgr = FAISSIndexManager(dimension=dim)
+    mgr.build(embs, mapping, metadata={"corpus_sha256": "hash_v1"})
+    mgr.save(tmp_path)
+
+    reloaded = FAISSIndexManager(dimension=dim)
+    with pytest.raises(ValueError):
+        reloaded.load(tmp_path, expected_corpus_sha256="hash_v2", strict=True)
+    with pytest.raises(ValueError):
+        reloaded.load(tmp_path, expected_model_name="other/model", strict=True)
+
+
+def test_regression_bm25_no_match_returns_empty(sample_candidates: list[CandidateProfile]) -> None:
+    engine = BM25SearchEngine(sample_candidates)
+    hits = engine.search("xyzzynonexistentterm999", top_k=5)
+    assert hits == []
+
+
+# ---------------------------------------------------------------------------
+# 11. Tests du protocole d'évaluation scientifique
+# ---------------------------------------------------------------------------
+
+
+def test_protocol_rejects_ai_and_unknown_provenance(tmp_path: Path) -> None:
+    from scripts.search.score_human_annotations import load_human_annotations
+
+    bad_ai = tmp_path / "ai.csv"
+    bad_ai.write_text(
+        "query_id,query,candidate_id,relevance,justification,annotation_source\n"
+        "Q01,Python,c1,2,auto,ai_assisted_rule_based\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Provenance non humaine"):
+        load_human_annotations(bad_ai, strict_provenance=True)
+
+    bad_unk = tmp_path / "unk.csv"
+    bad_unk.write_text(
+        "query_id,query,candidate_id,relevance,justification,annotation_source\n"
+        "Q01,Python,c1,1,,unknown_source\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Provenance non humaine"):
+        load_human_annotations(bad_unk, strict_provenance=True)
+
+
+def test_protocol_detects_duplicates_and_incomplete_queries(tmp_path: Path) -> None:
+    from scripts.search.score_human_annotations import load_human_annotations
+
+    dup = tmp_path / "dup.csv"
+    dup.write_text(
+        "query_id,query,candidate_id,relevance,justification,annotation_source\n"
+        "Q01,Python,c1,2,,human_bilal\n"
+        "Q01,Python,c1,1,,human_bilal\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Doublon"):
+        load_human_annotations(dup)
+
+    inc = tmp_path / "inc.csv"
+    inc.write_text(
+        "query_id,query,candidate_id,relevance,justification,annotation_source\n"
+        "Q01,Python,c1,2,,human_bilal\n"
+        "Q01,Python,c2,,,pending_human_annotation\n",
+        encoding="utf-8",
+    )
+    _, _, audit = load_human_annotations(inc)
+    assert audit["labeled_rows"] == 1
+    assert audit["num_queries_complete"] == 0
+    assert audit["incomplete_queries"]["Q01"] == {"annotated": 1, "expected": 2}
+
+
+def test_protocol_blind_audit_locks_reveal_until_complete(tmp_path: Path) -> None:
+    from scripts.search.audit_app import create_audit_app
+
+    sample_csv = tmp_path / "sample.csv"
+    sample_csv.write_text(
+        "query_id,language,query,candidate_id,category,ai_relevance,ai_justification,human_relevance,human_justification,annotation_source\n"
+        "Q01,fr,Python,cand_00001,IT,2,ok,,,pending_human_audit\n"
+        "Q02,en,Data Science,cand_00002,DS,1,ok,1,,human_bilal\n",
+        encoding="utf-8",
+    )
+    resumes_csv = tmp_path / "resumes.csv"
+    resumes_csv.write_text(
+        "candidate_id,source_id,source_dataset,resume_text,category\n"
+        "cand_00001,1,t,Python backend developer,IT\n"
+        "cand_00002,2,t,Data Science NLP,DS\n",
+        encoding="utf-8",
+    )
+    app = create_audit_app(sample_csv=sample_csv, resumes_csv=resumes_csv)
+    client = TestClient(app)
+
+    # 1/2 annotée -> doit refuser de révéler (409 Conflict)
+    r_locked = client.post("/api/agreement")
+    assert r_locked.status_code == 409
+
+    # Finaliser la 2e paire -> révélation autorisée (200)
+    assert client.post("/api/annotate", json={"index": 0, "human_relevance": 2, "annotator": "human_bilal"}).status_code == 200
+    r_open = client.post("/api/agreement")
+    assert r_open.status_code == 200
+    assert r_open.json()["exact_agreement_rate"] == 1.0
+
+
+def test_protocol_bilingual_excerpt_extraction() -> None:
+    from scripts.search.annotate_app import _extract_relevant_excerpts
+
+    en_cv = " ".join(["General profile header."] * 40 + ["Extensive experience in corporate legal compliance and contract law drafting."])
+    excerpts = _extract_relevant_excerpts(
+        "Avocat droit des contrats conformité juridique",
+        en_cv,
+        query_id="Q20",
+    )
+    joined = " ".join(excerpts).lower()
+    assert "legal" in joined or "compliance" in joined or "contract" in joined
+
+
+def test_regression_postgres_loader_includes_source_id(monkeypatch) -> None:
+    """Vérifie que `load_candidates_from_postgres` lit `source_id` pour garantir un SHA-256 identique au CSV."""
+    import sys
+    import types
+    from src.search.data_loader import dataset_fingerprint, load_candidates_from_postgres
+
+    executed_sql: list[str] = []
+
+    class _FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql):
+            executed_sql.append(sql)
+
+        def fetchall(self):
+            return [
+                {
+                    "candidate_id": "cand_00001",
+                    "source_id": "12345",
+                    "source_dataset": "Resume.csv",
+                    "category": "INFORMATION_TECHNOLOGY",
+                    "resume_text": "Python SQL developer",
+                }
+            ]
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+    fake_db = types.ModuleType("backend.database")
+    fake_db.get_connection = lambda: _FakeConn()
+    monkeypatch.setitem(sys.modules, "backend.database", fake_db)
+
+    pg_cands = load_candidates_from_postgres()
+    assert "source_id" in executed_sql[0]
+    assert pg_cands[0].source_id == "12345"
+
+    csv_equiv = [
+        CandidateProfile(
+            candidate_id="cand_00001",
+            source_id="12345",
+            source_dataset="Resume.csv",
+            category="INFORMATION_TECHNOLOGY",
+            resume_text="Python SQL developer",
+        )
+    ]
+    assert dataset_fingerprint(pg_cands)["corpus_sha256"] == dataset_fingerprint(csv_equiv)["corpus_sha256"]

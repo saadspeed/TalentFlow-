@@ -44,11 +44,15 @@ Défini dans `backend/routers/search.py` (`APIRouter`).
 
 Champs optionnels supplémentaires (compatibilité module 3) :
 - `mode`: `"hybrid"` (défaut), `"bm25"` ou `"semantic"`
-- `alpha`: poids sémantique entre `0.0` et `1.0`
-- `skills`: liste de compétences filtrantes
+- `alpha`: poids sémantique entre `0.0` et `1.0` (défaut harmonisé : `0.85`)
+- `skills`: liste de compétences filtrantes (correspondance stricte avec frontières de tokens)
 - `min_years_experience`: nombre minimal d'années d'expérience
 - `education`: mot-clé de formation
 - `job_title`: intitulé de métier
+
+> **Note sur les scores :** les valeurs `score` (Contrat C) et `relevance_score` (API Frontend) sont des **scores de classement relatifs** calculés par fusion normalisée entre BM25 et similarité cosinus E5. Ils **ne sont pas** des probabilités calibrées d'embauche ou d'adéquation.
+> En mode lexical (`bm25`), les candidats sans aucune correspondance (`score <= 0`) ne sont pas retournés.
+> `matched_skills` contient uniquement les compétences demandées réellement présentes et attestées chez le candidat (les compétences niées ou prévues en formation future sont exclues, sans remplissage artificiel).
 
 ### Réponse `200 OK` (adaptée au contrat `frontend/API_CONTRACTS.md`)
 

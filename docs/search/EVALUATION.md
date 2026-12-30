@@ -70,12 +70,12 @@ Mesurée réellement avec `scripts/search/compare_chunking.py` (`reports/search/
   - `full_448_64` : **9 267** vecteurs (`2 460` CV multi-segments = **92,94 %** du corpus, moyenne **3,5 segments/CV**, max **21 segments** pour un seul CV, temps de segmentation : `43,0 s`).
 - **Benchmark stratifié réel (48 CV longs répartis sur les 24 catégories, 350 segments complets, 17 requêtes de test) :**
 
-| Mode | Vecteurs (échantillon) | Proxy P@5 | Proxy MRR | Temps encodage | Overlap Top-5 |
-|---|---:|---:|---:|---:|---:|
-| **`head_256`** | 48 | 0.2353 | 0.5265 | 60,79 s | — |
-| **`full_448_64`** | 350 | **0.2471** (+5,0 %) | **0.5412** (+2,8 %) | 389,77 s (6,4× plus lent) | **69,41 %** |
+| Mode | Vecteurs (échantillon) | Proxy P@5 | Proxy MRR | Temps encodage | Projection 2 647 CV | Overlap Top-5 |
+|---|---:|---:|---:|---:|---:|---:|
+| **`head_256` (vrai 256 tok)** | 48 | 0.2000 | 0.4902 | **6,12 s** | **5,6 min** | — |
+| **`full_448_64` (vrai 512 tok)** | 350 | **0.2471** (+23,6 %) | **0.5412** (+10,4 %) | 83,11 s (13,6× plus lent) | 36,7 min | **52,94 %** |
 
-*Conclusion :* le chunking complet améliore effectivement la pertinence sur les CV longs (30,6 % des résultats Top-5 changent), mais son coût CPU est ~6,4× plus élevé. `head_256` constitue donc le compromis pragmatique local sur CPU, et `full_448_64` est recommandé sur GPU.
+*Conclusion (après correction de `max_seq_length=256` dans `compare_chunking.py`) :* **47,1 %** des résultats Top-5 changent sur les CV longs entre le vrai mode `256 tokens` et le chunking complet `448/64`, avec un gain mesuré de **+23,6 %** sur `Proxy P@5` et **+10,4 %** sur `Proxy MRR`. `head_256` reste le compromis rapide CPU (`~5,6 min`) et `full_448_64` est recommandé en production (GPU, ou ~37 min sur CPU).
 
 ## 7. Audit humain en aveugle (15 paires) & analyse critique des désaccords
 
@@ -115,7 +115,11 @@ Quatre causes concrètes ont été identifiées lors de l'audit :
 4. **Limitation bilingue de la sélection d'extraits (`annotate_app.py`)** : pour les requêtes en français face à des CV en anglais (ex. `Q20`), la recherche directe des tokens français ne retourne qu'un seul extrait en tête de CV, pouvant masquer des preuves pertinentes situées plus bas dans le document.
 
 ### 7.3 Conséquence méthodologique
-- Les scores antérieurs (`indirect_category_proxy` et `ai_assisted_pooled`) sont **exploratoires**.
+- Les scores antérieurs (`indirect_category_proxy` et `ai_assisted_pooled`) sont **exploratoires** et ne constituent pas une validation scientifique définitive.
+- L'**évaluation humaine définitive est incomplète** : le pool d'union exact (`annotations_human_union.csv`, `285` paires : `95` `val` / `190` `test`) reste à annoter manuellement.
+- Les annotations humaines existantes (`17` paires) ne sont **réutilisables** que lorsque leur provenance (`human_*`) et leur protocole (en aveugle, même grille `0/1/2`) sont strictement compatibles.
+- Le benchmark de chunking (`head_256` vs `full_448_64` sur 48 CV longs) repose sur une **métrique indirecte par catégorie** (`indirect_category_proxy`) et non sur des annotations humaines.
+- La compatibilité réelle avec le module 4 (Reda) reste **à confirmer** dès la publication de son code sur `origin/reda`.
 - Une évaluation scientifique définitive du moteur de recherche nécessite une **annotation humaine directe** (au moins 30 requêtes annotées par 1 ou plusieurs annotateurs humains sur des extraits bilingues complets) avec **calcul du Kappa inter-humains** et non IA-vs-humain.
 - Les candidats non annotés restent traités de façon conservative comme non pertinents dans `Precision@K` et exclus du dénominateur du `pooled Recall@5`.
 

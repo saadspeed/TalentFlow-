@@ -17,7 +17,12 @@ from __future__ import annotations
 from typing import Sequence
 
 from src.search.schemas import CandidateProfile, SearchFilters
-from src.search.text_processing import normalize_category_value, normalize_text
+from src.search.text_processing import (
+    normalize_category_value,
+    normalize_text,
+    skills_match_exact,
+    text_contains_skill,
+)
 
 
 def parse_filters(raw_filters: SearchFilters | dict | None) -> SearchFilters:
@@ -65,19 +70,18 @@ def candidate_matches_filters(candidate: CandidateProfile, filters: SearchFilter
             return False
 
     if filters.skills:
-        # Utilise en priorité les compétences structurées du module 3 ;
-        # si absentes, vérifie les termes présents dans le texte du CV.
-        cand_skills_norm = {normalize_text(s) for s in candidate.skills if s}
-        cand_text_norm = normalize_text(candidate.resume_text)
+        # Utilise en priorité les compétences attestées et normalisées du module 3 ;
+        # sinon vérification stricte avec frontières de tokens et filtrage des négations.
+        cand_skills = [s for s in candidate.skills if s and str(s).strip()]
         for req_skill in filters.skills:
-            req_norm = normalize_text(req_skill)
-            if not req_norm:
+            req_clean = str(req_skill).strip()
+            if not req_clean:
                 continue
-            if cand_skills_norm:
-                if not any(req_norm in sk or sk in req_norm for sk in cand_skills_norm):
+            if cand_skills:
+                if not any(skills_match_exact(req_clean, sk) for sk in cand_skills):
                     return False
             else:
-                if req_norm not in cand_text_norm:
+                if not text_contains_skill(candidate.resume_text, req_clean, require_attested=True):
                     return False
 
     if filters.min_years_experience is not None:

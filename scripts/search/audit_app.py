@@ -115,7 +115,7 @@ def create_audit_app(
                     "category": category,
                     "matched_skills": matched_skills,
                     "other_skills": other_skills,
-                    "excerpts": _extract_relevant_excerpts(row["query"], resume_text),
+                    "excerpts": _extract_relevant_excerpts(row["query"], resume_text, query_id=row["query_id"]),
                     "human_relevance": int(raw_h) if is_done else None,
                     "human_justification": row.get("human_justification", ""),
                     "done": is_done,
@@ -153,6 +153,22 @@ def create_audit_app(
 
     @app.post("/api/agreement")
     def get_agreement() -> dict[str, Any]:
+        # Empêcher la révélation des notes IA avant la finalisation complète des 15 validations
+        rows = _read_rows(csv_path)
+        done = sum(
+            1
+            for r in rows
+            if (r.get("human_relevance") or "").strip() in ("0", "1", "2")
+            and (r.get("annotation_source") or "").strip() != "pending_human_audit"
+        )
+        if done < len(rows):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Audit en aveugle verrouillé : {done}/{len(rows)} paires annotées. "
+                    "Terminez toutes les annotations avant de révéler l'accord humain / IA."
+                ),
+            )
         return compute_human_ai_agreement(csv_path)
 
     return app

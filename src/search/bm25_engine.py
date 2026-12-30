@@ -88,10 +88,14 @@ class BM25SearchEngine:
         top_k: int = 10,
         category: str | None = None,
         allowed_candidate_ids: Iterable[str] | None = None,
+        include_zero_matches: bool = False,
     ) -> list[tuple[str, float]]:
         """Effectue une recherche lexicale Top K avec filtre de catégorie optionnel.
 
         Le classement est déterministe : score décroissant puis `candidate_id` croissant.
+        Les scores BM25 sont des scores de classement relatifs (non probabilistes).
+        Par défaut (`include_zero_matches=False`), les candidats sans correspondance
+        lexicale (`score <= 0`) ne sont pas retournés.
         """
         if not query or not query.strip() or top_k <= 0 or not self.candidates:
             return []
@@ -110,6 +114,8 @@ class BM25SearchEngine:
             val = float(score)
             if not np.isfinite(val):
                 val = 0.0
+            if not include_zero_matches and val <= 0.0:
+                continue
             scored.append((cid, val))
 
         # Tri déterministe : score décroissant, identifiant croissant

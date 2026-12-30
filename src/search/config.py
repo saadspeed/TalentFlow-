@@ -51,7 +51,9 @@ class SearchConfig:
     bm25_b: float = 0.75
 
     # Paramètres de fusion hybride
-    default_alpha: float = 0.65
+    # Harmonisé à 0.85 (retenu sur le split validation de benchmark_queries.json ;
+    # valeur provisoire à revalider après campagne d'annotation humaine complète).
+    default_alpha: float = 0.85
     default_fusion_method: str = "weighted"  # "weighted" ou "rrf"
     rrf_k: int = 60
 

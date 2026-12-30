@@ -90,7 +90,7 @@ class DetailedSearchResponse(BaseModel):
     query: str
     mode: Literal["bm25", "semantic", "hybrid"] = "hybrid"
     fusion_method: Literal["weighted", "rrf"] = "weighted"
-    alpha: float = 0.65
+    alpha: float = 0.85
     total: int = 0
     results: list[DetailedSearchResultItem] = Field(default_factory=list)
     latency_ms: float = 0.0
