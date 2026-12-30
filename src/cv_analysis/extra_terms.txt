@@ -1,0 +1,492 @@
+# Vocabulaire complémentaire : ce que les CV écrivent et qu'ESCO v1.2.0 ignore ou nomme autrement.
+# Une ligne par compétence : graphie affichée | variantes équivalentes.
+# Aucun identifiant ici : si l'une des graphies existe dans ESCO, le groupe hérite de son
+# concept ; sinon la compétence apparaît dans "skills" et pas dans "esco_normalized_skills".
+
+# Langages et environnements
+.NET | dotnet | .NET Core | .NET Framework
+Node.js | NodeJS | Node JS
+Python | Python 3 | Python3
+Java
+JavaScript | JS | ES6
+TypeScript
+C | C language | Langage C | C programming
+C++
+C#
+Go | Golang
+Rust
+Kotlin
+Dart
+Julia
+Bash | Shell scripting | Bash scripting
+PowerShell
+VBA
+PL/SQL
+T-SQL | Transact-SQL
+HTML | HTML5
+CSS | CSS3
+XML
+JSON
+YAML
+LaTeX
+
+# Web et mobile
+React | React.js | ReactJS
+React Native
+Angular | AngularJS | Angular.js
+Vue.js | VueJS | Vue
+Next.js | NextJS
+Nuxt.js
+Svelte
+Express.js | ExpressJS
+NestJS
+jQuery
+Bootstrap
+Tailwind CSS | TailwindCSS
+Redux
+Webpack
+Vite
+FastAPI
+Flask
+Django
+Django REST Framework
+Laravel
+Symfony
+CodeIgniter
+Ruby on Rails | Rails
+Spring Boot | SpringBoot
+Spring | Spring Framework
+Hibernate
+Struts
+ASP.NET | ASP.NET MVC | ASP.NET Core
+Entity Framework
+Flutter
+Android SDK
+WordPress
+Shopify
+PrestaShop
+Magento
+REST API | REST APIs | RESTful API | RESTful APIs | RESTful | REST | API REST
+GraphQL
+gRPC
+WebSocket | WebSockets
+Microservices | Microservice
+
+# Bases de données et données
+PostgreSQL | Postgres
+MariaDB
+MongoDB
+SQLite
+Oracle | Oracle Database | Oracle Relational Database
+Redis
+Cassandra | Apache Cassandra
+Elasticsearch
+Neo4j
+DynamoDB
+Firebase
+Snowflake
+BigQuery
+Redshift | Amazon Redshift
+Databricks
+Apache Spark | PySpark | Spark
+Hadoop | Apache Hadoop
+Hive | Apache Hive
+HBase
+Kafka | Apache Kafka
+Airflow | Apache Airflow
+RabbitMQ
+dbt
+Talend
+Power BI | PowerBI
+Tableau
+Looker
+Qlik Sense
+Grafana
+Kibana
+
+# Science des données et IA
+pandas
+NumPy
+SciPy
+scikit-learn | sklearn
+TensorFlow
+Keras
+PyTorch
+XGBoost
+LightGBM
+OpenCV
+NLTK
+spaCy
+Hugging Face
+LangChain
+Matplotlib
+Seaborn
+Plotly
+Streamlit
+Jupyter | Jupyter Notebook
+MLflow
+DVC
+Machine learning | Apprentissage automatique
+Deep learning | Apprentissage profond
+Computer vision
+NLP | Natural language processing | Traitement automatique du langage
+Generative AI
+LLM | LLMs
+
+# Infrastructure et outils
+Docker
+Docker Compose
+Kubernetes | K8s
+Helm
+Terraform
+GitHub
+GitLab
+GitLab CI
+GitHub Actions
+Git
+SVN
+Bitbucket
+CircleCI
+CI/CD
+AWS | Amazon Web Services
+Azure | Microsoft Azure
+GCP | Google Cloud | Google Cloud Platform
+OpenStack
+VMware
+Linux
+Ubuntu
+Red Hat
+Unix
+Windows Server
+Active Directory
+Nginx
+Prometheus
+Datadog
+Splunk
+TCP/IP
+DNS
+VPN
+Firewall | Firewalls | implement a firewall
+LAN | Local area network
+WAN | Wide area network
+Storage area network
+DHCP
+FTP
+ITIL
+SDLC | Software development life cycle
+Visual Studio
+SaaS | Software as a service
+Big data
+GPS
+Windows | Microsoft Windows | MS Windows | Windows XP | Windows 7 | Windows 8 | Windows 10 | Windows 95 | Windows 98 | Windows 2000 | Windows Vista | Windows NT
+macOS | Mac OS | Mac OS X | OS X
+Microsoft Exchange | Exchange Server | MS Exchange
+Postman
+Swagger
+JUnit
+pytest
+Cypress
+Cucumber
+Maven | Apache Maven
+Gradle
+npm
+Agile | Agile methodology
+Scrum
+Kanban
+DevOps
+MLOps
+
+# Bureautique, gestion et création
+Excel | Microsoft Excel | MS Excel | use spreadsheets software
+Word | Microsoft Word | MS Word | use word processing software
+PowerPoint | Power Point | Microsoft PowerPoint | MS PowerPoint | use presentation software
+Outlook | Microsoft Outlook | MS Outlook
+Microsoft Office | MS Office | Office 365 | Microsoft 365 | use microsoft office
+Google Workspace | G Suite
+SharePoint
+Jira
+Confluence
+Trello
+Notion
+Slack
+SAP
+Salesforce
+HubSpot
+QuickBooks | Quick Books
+Sage
+Odoo
+Workday
+Adobe Creative Suite | Adobe Creative Cloud
+Photoshop | Adobe Photoshop
+Illustrator | Adobe Illustrator
+InDesign | Adobe InDesign
+Adobe XD
+Premiere Pro | Adobe Premiere
+After Effects | Adobe After Effects
+Figma
+Canva
+AutoCAD
+Revit
+SolidWorks
+CATIA
+MATLAB
+Simulink
+SketchUp
+SPSS
+Stata
+SAS | SAS language
+Minitab
+Microsoft Visio | Visio | MS Visio
+Microsoft Project | MS Project
+Microsoft Publisher | MS Publisher
+MicroStation
+CAD | Computer-aided design | CAD software
+GIS | geographic information systems
+ERP | Enterprise resource planning | ERP systems | manage standard enterprise resource planning system
+HRIS
+PeopleSoft
+JD Edwards
+Hyperion
+Essbase
+Crystal Reports | Crystal Report
+Business Objects
+Peachtree
+ADP
+Kronos
+Citrix
+Lotus Notes
+Symantec
+Google Analytics
+Dreamweaver | Adobe Dreamweaver
+Acrobat | Adobe Acrobat
+
+# Compétences professionnelles
+Recruitment | Recruiting | recruit employees | Recrutement
+Talent acquisition
+Onboarding | introduce new employees
+Payroll | Payroll management | manage payroll | Gestion de la paie
+Employee relations
+Performance management
+Conflict resolution | Conflict management
+Negotiation | Negotiations | Contract negotiation | Négociation
+Sales prospecting | Prospecting | Prospection | Prospection commerciale
+Leadership | leadership principles
+Teamwork | work in teams | Travail en équipe
+Problem solving | Problem-solving | solve problems | Résolution de problèmes
+Time management | manage time | Gestion du temps
+Public speaking | conduct public presentations | Prise de parole en public
+Data entry | Saisie de données
+Data analysis | perform data analysis | Analyse de données | Analyse des données
+Data visualization | Data visualisation | data visualisation software
+Inventory management | Inventory control | manage inventory | Gestion des stocks | Gestion de stock
+Cash handling
+Point of sale | POS
+Account management
+Business development
+Marketing | marketing principles
+Digital marketing | digital marketing techniques | Marketing digital
+Social media | social media management | Réseaux sociaux
+Merchandising | merchandising techniques
+Budgeting | Budget management | manage budgets | Gestion budgétaire
+Forecasting
+Financial reporting | create a financial report
+Financial analysis | Analyse financière
+Auditing | audit techniques | Audit
+Accounts payable
+Accounts receivable
+Invoicing | issue sales invoices | Facturation
+Patient care
+Medication administration | administer prescribed medication
+Lesson planning | prepare lesson content
+Classroom management | perform classroom management
+Technical support
+Quality assurance | quality assurance methodologies | Assurance qualité
+Unit testing | perform software unit testing | Tests unitaires
+Project management | Gestion de projet | Gestion de projets
+Customer service | Service client | Relation client
+Accounting | Comptabilité
+First aid | Premiers secours
+Human resources | HR | human resource management | human resources management | Human resource | Ressources humaines
+Direct marketing
+Data collection | Collecte de données
+Data management
+Medical equipment
+General ledger | manage the general ledger
+Balance sheet | Balance sheets | perform balance sheet operations
+Cash flow | Cash flow management | handle cash flow
+Fixed assets
+Accruals
+Bank reconciliation | Bank reconciliations | Account reconciliation | Account reconciliations
+Tax preparation | Tax returns | prepare tax returns forms
+Cost control | cost management
+Cost analysis
+Variance analysis
+Due diligence
+Quality control | Contrôle qualité
+Process improvement | improve business processes
+Continuous improvement | continuous improvement philosophies | Amélioration continue
+Six Sigma | six sigma methods
+Supply chain management | Supply chain
+Product development | New product development
+Product management | plan product management
+Project planning
+Vendor management
+Event planning | plan events | Event management
+Press releases | Press release | draft press releases
+Media relations
+Case management | apply case management
+Loss prevention
+Regulatory compliance
+Staff training | Employee training | train employees | Formation du personnel
+Staff development
+Organizational development | Organisational development
+Travel arrangements
+Record keeping | Recordkeeping
+Decision making | Decision-making | make decisions | Prise de décision
+Critical thinking | think critically | Esprit critique
+Attention to detail | attend to detail | Detail-oriented | Detail oriented
+Interpersonal skills
+Organizational skills | Organisational skills | Sens de l'organisation
+Multitasking | Multi-tasking
+Relationship building
+Customer relations | Client relations
+Cold calling
+Sales management
+Retail sales
+Web design
+Software development | Développement logiciel
+Network administration
+Network security
+Help desk | Helpdesk | handle helpdesk problems
+Desktop support
+Soldering | soldering techniques
+Welding | welding techniques
+Proofreading | proofread text
+Fundraising | perform fundraising activities
+Coaching | coaching techniques
+Mentoring | mentor individuals
+Procurement | perform procurement processes
+Benefits administration
+Real estate | real estate market | Immobilier
+
+# Mots généraux (~) : retenus seulement dans une rubrique Compétences
+~ Sales | Selling | sales activities | Vente
+~ Purchasing | Achats
+~ Scheduling
+~ Reporting
+~ Research | Recherche
+~ Supervision
+~ Hiring
+~ Staffing
+~ Teaching | Enseignement
+~ Advertising | advertising techniques
+~ Billing
+~ Banking
+~ Networking
+~ Documentation
+~ Consulting
+~ Programming | Programmation
+~ Editing
+~ Inspection
+~ Testing
+~ Cooking | use cooking techniques
+~ Calibration
+~ Typing
+~ Analytics
+~ Valuation
+~ Closing
+~ Escalations | Escalation
+~ Intercom
+~ Nursing
+
+# Technique, suite : relevé sur les vrais CV et les profils synthétiques
+ASP | Classic ASP | Active Server Pages
+Java EE | J2EE | JEE
+EJB
+JSP
+Servlets | Servlet
+JDBC
+JSF
+MVC
+OOP | Object-oriented programming | Object oriented programming | POO | Programmation orientée objet
+NoSQL
+Databases | database | Base de données | Bases de données
+Data structures
+Data warehousing | data warehouse
+MapReduce | Map Reduce
+Pig | Apache Pig
+Sqoop
+Flume
+Oozie
+ZooKeeper
+Informatica | Informatica PowerCenter
+SSIS
+SSRS
+SSAS
+RMAN
+Cognos
+IIS
+Apache | Apache HTTP Server
+SOAP
+HTTP
+VLAN | VLANs
+BGP
+OSPF
+EIGRP
+MPLS
+CCNA
+MCSE
+Nagios
+TestNG
+QTP
+LoadRunner
+Manual testing | Tests manuels
+Automation testing | Test automation | Automatisation des tests
+Regression testing | Tests de régression
+Load testing
+Ethereum
+Smart contracts
+Logistic regression | Régression logistique
+Random forest
+Time series analysis | Time series
+Sentiment analysis
+ANSYS
+CNC
+CorelDRAW | Corel Draw
+SAP ABAP | ABAP
+SAP HANA
+Web development | Développement web
+Application development
+System administration | Systems administration | Administration système
+Network management
+Content management | CMS | Content management system | Content management systems
+SEO | search engine optimisation | Search engine optimization | Référencement naturel
+Google Ads | Google AdWords | AdWords
+Meta Ads | Facebook Ads
+Zendesk
+Ticketing | Ticketing system | Ticketing systems
+SLA | SLAs | Service level agreement | Service level agreements
+
+# Métier, suite
+KPIs | KPI | Key performance indicators | Key performance indicator
+Prioritization | Prioritisation
+Process design
+Product strategy
+Product roadmap | Roadmap | Roadmapping
+PRD | Product requirements document
+Landing pages | Landing page
+Conversion optimization | Conversion rate optimization
+Copywriting
+Lead generation
+Discovery calls
+Outbound outreach
+Pipeline management | Sales pipeline
+Timeline management
+Cross-functional coordination | Cross-functional collaboration
+Stakeholder management
+Financial modeling | Financial modelling
+Pivot tables | Pivot table
+Cash management
+Cost accounting
+Team management | Gestion d'équipe
+Administrative support

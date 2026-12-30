@@ -1,0 +1,18 @@
+[
+  {
+    "id": "fixture_c3_01", "expected": "negation.json",
+    "text": "Python, SQL. Aucune expérience Docker.",
+    "test_lexicon": {"test-py": "Python (computer programming)", "test-sql": "SQL"},
+    "rule": "Les identifiants test-* sont fictifs. Docker est explicitement nié."
+  },
+  {
+    "id": "fixture_c3_02", "expected": "partiel.json",
+    "text": "Profil en cours de rédaction.",
+    "rule": "Ne rien inventer. Une durée absente ne devient pas zéro."
+  },
+  {
+    "id": "fixture_c3_03", "expected": "periodes.json",
+    "text": "Compétences : C++, C#, .NET, Node.js. Master informatique en cours. Missions de 2021-01 à 2023-01 et de 2022-07 à 2023-07.",
+    "rule": "Bornes de fin exclues. Mini-lexique de test sans liens ESCO pour ces mentions techniques. Les 30 mois représentent 2,5 ans."
+  }
+]
