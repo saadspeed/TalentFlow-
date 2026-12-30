@@ -3,12 +3,19 @@ from fastapi import FastAPI, HTTPException, Query
 from psycopg import OperationalError
 
 from backend.database import get_connection
+from backend.routers.interviews import router as interviews_router
+from backend.routers.jobs import router as jobs_router
+from backend.routers.tracking import router as tracking_router
 
 app = FastAPI(
     title="TalentFlow AI API",
     description="Backend de la plateforme intelligente de recrutement",
     version="1.0.0"
 )
+
+app.include_router(jobs_router)
+app.include_router(tracking_router)
+app.include_router(interviews_router)
 
 
 @app.get("/")
@@ -61,33 +68,4 @@ def get_candidates(
         "limit": limit,
         "offset": offset,
         "data": candidates
-    }
-
-
-@app.get("/api/jobs")
-def get_jobs(
-    limit: int = Query(default=10, ge=1, le=100),
-    offset: int = Query(default=0, ge=0)
-):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS total FROM job_offers")
-            total = cur.fetchone()["total"]
-
-            cur.execute(
-                """
-                SELECT job_id, job_title, company_name
-                FROM job_offers
-                ORDER BY job_id
-                LIMIT %s OFFSET %s
-                """,
-                (limit, offset)
-            )
-            jobs = cur.fetchall()
-
-    return {
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-        "data": jobs
     }

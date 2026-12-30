@@ -7,9 +7,9 @@ export function DemoModeProvider({ children }) {
   const [demoMode, setDemoMode] = useState(() => {
     try {
       const saved = localStorage.getItem('talentflow_demo_mode')
-      return saved === null ? true : saved === 'true'
+      return saved === 'true'
     } catch {
-      return true
+      return false
     }
   })
 
