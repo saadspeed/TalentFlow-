@@ -155,7 +155,17 @@ class ToolResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tool_name: str
-    status: Literal["ok", "unavailable", "not_found", "validation_error", "error"]
+    status: Literal[
+        "ok",
+        "success",
+        "unavailable",
+        "partial",
+        "not_found",
+        "validation_error",
+        "execution_error",
+        "unauthorized",
+        "error",
+    ]
     data: dict[str, Any] | list[Any] | None = None
     message: str | None = None
     error_code: str | None = None

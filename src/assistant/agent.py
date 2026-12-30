@@ -75,6 +75,8 @@ class TalentFlowAgent:
         config_override: AssistantConfig | None = None,
         prompt_profile: str = "optimized",
         track_mlflow: bool = False,
+        fast_path_unavailable: bool = True,
+        agent_timeout_seconds: float | None = None,
     ) -> None:
         self.config = config_override or (
             llm_manager.config if llm_manager is not None else default_config
@@ -88,6 +90,8 @@ class TalentFlowAgent:
         self.tracker = tracker or get_tracking_manager()
         self.prompt_profile = prompt_profile
         self.track_mlflow = track_mlflow
+        self.fast_path_unavailable = fast_path_unavailable
+        self.agent_timeout_seconds = agent_timeout_seconds or self.config.timeout
         self.bound_model = self.llm_manager.get_model().bind_tools(get_tool_schemas())
         self.max_inferences = self.config.max_tool_calls + 2
         self.graph = self._build_graph()
@@ -312,6 +316,9 @@ class TalentFlowAgent:
         sources = list(state.get("sources", []))
         unavailable_count = int(state.get("unavailable_tool_count", 0))
 
+        batch_statuses: list[str] = []
+        batch_messages: list[str] = []
+
         for call in validated:
             name = call["name"]
             args = call["arguments"]
@@ -323,6 +330,9 @@ class TalentFlowAgent:
             tool_calls_count += 1
             tool_calls_used.append(name)
             tool_results.append(result_dict)
+            batch_statuses.append(result.status)
+            if result.message:
+                batch_messages.append(result.message)
             if result.status == "unavailable":
                 unavailable_count += 1
             if result.sources:
@@ -336,7 +346,7 @@ class TalentFlowAgent:
                 )
             )
 
-        return {
+        updates: dict[str, Any] = {
             "messages": messages,
             "validated_tool_calls": [],
             "tool_calls_count": tool_calls_count,
@@ -345,6 +355,37 @@ class TalentFlowAgent:
             "sources": _dedupe_sources(sources),
             "unavailable_tool_count": unavailable_count,
         }
+
+        # Performance & honesty fast-path: if ALL executed tools so far are
+        # unavailable or unauthorized, return an honest response directly
+        # without spending a second costly CPU LLM inference.
+        if (
+            self.fast_path_unavailable
+            and tool_results
+            and all(r.get("status") in {"unavailable", "unauthorized"} for r in tool_results)
+        ):
+            lang = state.get("user_language", "fr")
+            if all(r.get("status") == "unauthorized" for r in tool_results):
+                reply = (
+                    "Access to the requested business service is not authorized."
+                    if lang == "en"
+                    else "L'accès au service métier demandé n'est pas autorisé."
+                )
+            else:
+                tools_str = ", ".join(tool_calls_used)
+                reply = (
+                    f"The requested service ({tools_str}) is currently unavailable. "
+                    "No data was fabricated. Please try again once the module is connected."
+                    if lang == "en"
+                    else (
+                        f"Le service métier demandé ({tools_str}) est actuellement indisponible. "
+                        "Aucune donnée n'a été inventée. Veuillez réessayer une fois le module connecté."
+                    )
+                )
+            updates["final_response"] = reply
+            updates["status"] = "completed"
+
+        return updates
 
     def _error_handling_node(self, state: AgentState) -> dict[str, Any]:
         lang = state.get("user_language", "fr")
@@ -429,6 +470,12 @@ class TalentFlowAgent:
             return "tool_execution"
         return "llm"
 
+    @staticmethod
+    def _route_after_execution(state: AgentState) -> str:
+        if state.get("final_response"):
+            return "final_response"
+        return "llm"
+
     def _build_graph(self):
         graph = StateGraph(AgentState)
         graph.add_node("guardrail", self._guardrail_node)
@@ -474,7 +521,14 @@ class TalentFlowAgent:
                 "final_response": "final_response",
             },
         )
-        graph.add_edge("tool_execution", "llm")
+        graph.add_conditional_edges(
+            "tool_execution",
+            self._route_after_execution,
+            {
+                "llm": "llm",
+                "final_response": "final_response",
+            },
+        )
         graph.add_edge("error_handling", "final_response")
         graph.add_edge("final_response", END)
 
