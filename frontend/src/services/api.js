@@ -220,20 +220,32 @@ export function generateInterviewGuide({ jobId, candidateId, interviewType }) {
   })
 }
 
-export function askHrAssistant({ message, history = [] }) {
+export function askHrAssistant({ message, history = [], sessionId = null }) {
+  const payload = { message, history }
+  if (sessionId) {
+    payload.session_id = sessionId
+  }
   return callFutureEndpoint({
     endpoint: '/api/assistant/chat',
     method: 'POST',
-    body: { message, history },
+    body: payload,
     expectedPayload: {
-      message: 'Quels profils Python sont disponibles pour le poste job_00012 ?',
+      message: 'Donne-moi les détails de job_00001.',
       history: [],
+      session_id: null,
     },
     expectedResponse: {
-      reply: 'Voici une synthèse basée sur les modules connectés...',
-      sources: [{ type: 'candidate', id: 'cand_00142' }],
+      reply: 'Voici les informations vérifiées...',
+      sources: [{ type: 'job', id: 'job_00001' }],
+      session_id: 'sess_xxxxxxxx',
+      status: 'completed',
+      tool_calls_used: ['get_job'],
     },
   })
+}
+
+export async function fetchAssistantHealth() {
+  return requestJson('/api/assistant/health')
 }
 
 export function fetchTrackingPipeline({ jobId } = {}) {

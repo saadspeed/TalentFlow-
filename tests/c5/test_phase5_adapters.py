@@ -58,7 +58,9 @@ def test_http_tool_adapters_translate_contracts_and_http_codes():
     assert res.status == "success"
     assert res.sources == [{"type": "candidate", "id": "cand_00010"}]
     call_kwargs = fake_client.request.call_args.kwargs
-    assert call_kwargs["json"] == {"query": "Python", "category": "IT", "limit": 5}
+    assert call_kwargs["json"]["query"] == "Python"
+    assert call_kwargs["json"]["category"] == "IT"
+    assert call_kwargs["json"]["limit"] == 5
 
     # Test HTTP error mappings
     for code, expected in [

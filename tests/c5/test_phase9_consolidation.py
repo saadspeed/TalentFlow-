@@ -97,3 +97,30 @@ def test_phase9_e2e_datasets_are_independent_and_valid():
     dev_ids = {s["id"] for s in dev}
     test_ids = {s["id"] for s in test}
     assert dev_ids.isdisjoint(test_ids)
+
+
+def test_agent_enforces_global_wall_clock_timeout():
+    from time import sleep
+
+    def _slow_invoke(_msgs):
+        sleep(1.5)
+        return MagicMock(content="too late", tool_calls=[], invalid_tool_calls=[])
+
+    bound = MagicMock()
+    bound.invoke.side_effect = _slow_invoke
+    chat = MagicMock()
+    chat.bind_tools.return_value = bound
+    llm_mgr = MagicMock()
+    llm_mgr.model_name = "llama3.1:8b"
+    llm_mgr.config = AssistantConfig(model_name="llama3.1:8b")
+    llm_mgr.get_model.return_value = chat
+
+    agent = TalentFlowAgent(
+        llm_manager=llm_mgr,
+        adapter_registry=AdapterRegistry(),
+        agent_timeout_seconds=0.15,
+    )
+    res = agent.invoke("Explique le recrutement.")
+    assert res.status == "error"
+    assert res.error_type == "timeout"
+    assert res.latency_seconds < 1.0

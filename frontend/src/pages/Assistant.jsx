@@ -1,38 +1,65 @@
-import { useState } from 'react'
-import { Bot, Send, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bot, RotateCcw, Send, Sparkles, Wrench } from 'lucide-react'
 import PageHeader from '../components/ui/PageHeader'
 import StatusBadge from '../components/ui/StatusBadge'
-import { BackendContractNotice, DemoModeBanner } from '../components/ui/DataState'
-import { useDemoMode } from '../contexts/DemoModeContext'
-import { getDemoAssistantReply } from '../data/demoData'
-import { ApiNotReadyError, askHrAssistant } from '../services/api'
+import { BackendContractNotice } from '../components/ui/DataState'
+import {
+  ApiNotReadyError,
+  askHrAssistant,
+  fetchAssistantHealth,
+} from '../services/api'
 
 const suggestedPrompts = [
-  'Quels candidats correspondent le mieux à un poste de Data Analyst ?',
-  'Résume les compétences clés attendues pour l’offre job_00001.',
-  'Quelles questions poser pour évaluer un profil Backend Python ?',
+  'Liste les offres d’emploi disponibles.',
+  'Donne-moi les détails de job_00001.',
+  'Analyse cand_02233.',
 ]
 
+const WELCOME_MESSAGE = {
+  id: 'welcome',
+  role: 'assistant',
+  text: 'Bonjour ! Je suis l’assistant IA centralisé de TalentFlow AI (Llama 3.1 8B + LangGraph). Posez-moi une question sur vos offres d’emploi ou vos recrutements.',
+}
+
 export default function Assistant() {
-  const { demoMode } = useDemoMode()
-  const [messages, setMessages] = useState([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: 'Bonjour ! Je suis l’assistant IA centralisé de TalentFlow AI. Posez-moi une question sur vos offres, vos candidats ou la préparation d’entretiens.',
-    },
-  ])
+  const [messages, setMessages] = useState([WELCOME_MESSAGE])
+  const [sessionId, setSessionId] = useState(null)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [apiNotice, setApiNotice] = useState(null)
+  const [health, setHealth] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetchAssistantHealth()
+      .then((data) => {
+        if (active) setHealth(data)
+      })
+      .catch(() => {
+        if (active) setHealth({ status: 'offline' })
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function resetConversation() {
+    if (sending) return
+    setMessages([WELCOME_MESSAGE])
+    setSessionId(null)
+    setApiNotice(null)
+  }
 
   async function sendMessage(text) {
     const trimmed = text.trim()
     if (!trimmed || sending) return
 
     const userMsg = { id: `u_${Date.now()}`, role: 'user', text: trimmed }
-    const nextHistory = [...messages, userMsg]
-    setMessages(nextHistory)
+    const priorHistory = messages
+      .filter((m) => m.id !== 'welcome' && !m.isError)
+      .map((m) => ({ role: m.role, content: m.text }))
+
+    setMessages((prev) => [...prev, userMsg])
     setInput('')
     setSending(true)
     setApiNotice(null)
@@ -40,8 +67,14 @@ export default function Assistant() {
     try {
       const res = await askHrAssistant({
         message: trimmed,
-        history: nextHistory.map((m) => ({ role: m.role, content: m.text })),
+        history: priorHistory,
+        sessionId,
       })
+
+      if (res.session_id) {
+        setSessionId(res.session_id)
+      }
+
       setMessages((prev) => [
         ...prev,
         {
@@ -49,64 +82,68 @@ export default function Assistant() {
           role: 'assistant',
           text: res.reply || 'Réponse reçue.',
           sources: res.sources || [],
+          tools: res.tool_calls_used || [],
+          status: res.status || 'completed',
+          latency: res.latency_seconds,
+          model: res.model,
         },
       ])
     } catch (err) {
       if (err instanceof ApiNotReadyError) {
-        if (demoMode) {
-          const demo = getDemoAssistantReply(trimmed)
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `demo_${Date.now()}`,
-              role: 'assistant',
-              text: demo.reply,
-              sources: demo.sources,
-              isDemo: true,
-            },
-          ])
-        } else {
-          setApiNotice(err)
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `sys_${Date.now()}`,
-              role: 'assistant',
-              text: 'L’assistant LLM backend n’est pas encore connecté (POST /api/assistant/chat). Activez le Mode Démo pour simuler une conversation.',
-            },
-          ])
-        }
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err_${Date.now()}`,
-            role: 'assistant',
-            text: `Erreur lors de l’appel à l’assistant : ${err.message}`,
-          },
-        ])
+        setApiNotice(err)
       }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          isError: true,
+          text: `Erreur lors de l’appel à l’assistant backend : ${err.message}`,
+        },
+      ])
     } finally {
       setSending(false)
     }
   }
+
+  const healthVariant =
+    health?.status === 'ready'
+      ? 'sage'
+      : health?.status === 'degraded'
+        ? 'warning'
+        : 'coral'
+
+  const healthLabel =
+    health?.status === 'ready'
+      ? `${health.model || 'llama3.1:8b'} · PostgreSQL OK`
+      : health?.status === 'degraded'
+        ? 'Assistant en mode dégradé'
+        : 'Backend assistant indisponible'
 
   return (
     <div className="stack-lg">
       <PageHeader
         eyebrow="Module 7 · Assistant IA centralisé"
         title="Assistant RH conversationnel"
-        description="Interrogez l’agent IA pour synthétiser des profils, comparer des candidatures ou préparer vos décisions de recrutement."
+        description="Interrogez l’agent LangGraph (Llama 3.1 8B) connecté à PostgreSQL pour consulter vos offres et préparer vos décisions de recrutement."
         actions={
-          <StatusBadge variant={demoMode ? 'coral' : 'sage'}>
-            <Bot size={13} /> {demoMode ? 'Mode Démo actif' : 'Agent LLM backend'}
-          </StatusBadge>
+          <div className="toolbar" style={{ gap: 8 }}>
+            <StatusBadge variant={healthVariant}>
+              <Bot size={13} /> {healthLabel}
+            </StatusBadge>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={resetConversation}
+              disabled={sending}
+              title="Démarrer une nouvelle session conversationnelle"
+            >
+              <RotateCcw size={13} />
+              Nouvelle session
+            </button>
+          </div>
         }
       />
-
-      {demoMode && (
-        <DemoModeBanner message="Les réponses de l’assistant sont simulées localement tant que POST /api/assistant/chat n’est pas connecté au LLM." />
-      )}
 
       <div className="toolbar" style={{ gap: 8 }}>
         <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -124,26 +161,48 @@ export default function Assistant() {
             {prompt}
           </button>
         ))}
+        {sessionId && (
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 'auto' }}>
+            Session : <code>{sessionId}</code>
+          </span>
+        )}
       </div>
 
       <section className="chat-box" aria-label="Conversation avec l'assistant IA">
         <div className="chat-messages">
           {messages.map((m) => (
             <div key={m.id} className={`chat-bubble ${m.role}`}>
-              <div>{m.text}</div>
-              {m.sources && m.sources.length > 0 && (
-                <div className="toolbar" style={{ gap: 6, marginTop: 8 }}>
-                  {m.sources.map((src, i) => (
-                    <StatusBadge key={i} variant="neutral">
-                      {src.type}: {src.id}
-                    </StatusBadge>
-                  ))}
+              <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+
+              {((m.sources && m.sources.length > 0) ||
+                (m.tools && m.tools.length > 0) ||
+                typeof m.latency === 'number') && (
+                <div className="toolbar" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  {m.tools &&
+                    m.tools.map((tool, i) => (
+                      <StatusBadge key={`t_${i}`} variant="sage">
+                        <Wrench size={11} /> {tool}
+                      </StatusBadge>
+                    ))}
+                  {m.sources &&
+                    m.sources.map((src, i) => (
+                      <StatusBadge key={`s_${i}`} variant="neutral">
+                        {src.type}: {src.id}
+                      </StatusBadge>
+                    ))}
+                  {typeof m.latency === 'number' && (
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {m.latency.toFixed(2)} s
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           ))}
           {sending && (
-            <div className="chat-bubble assistant">Rédaction de la réponse en cours…</div>
+            <div className="chat-bubble assistant">
+              Llama 3.1 8B analyse votre demande (exécution locale CPU)…
+            </div>
           )}
         </div>
 
@@ -171,8 +230,8 @@ export default function Assistant() {
 
       {apiNotice && (
         <BackendContractNotice
-          title="Agent Assistant IA en attente de connexion backend"
-          description="L’interface conversationnelle est prête à afficher les réponses et sources structurées dès que POST /api/assistant/chat sera exposé."
+          title="Agent Assistant IA indisponible"
+          description="Vérifiez que FastAPI (port 8001 pour le proxy Vite) et Ollama sont démarrés."
           endpoint={apiNotice.endpoint}
           method={apiNotice.method}
           expectedPayload={apiNotice.expectedPayload}

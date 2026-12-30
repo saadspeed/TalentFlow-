@@ -57,8 +57,14 @@ class AdapterRegistry:
 def create_default_registry(
     connection_factory: Callable[[], Any] | None = None,
     database_url: str | None = None,
+    internal_api_url: str | None = None,
+    enabled_http_tools: set[str] | None = None,
 ) -> AdapterRegistry:
-    """Build the default Phase 4 registry: PostgreSQL for jobs, unavailable for undelivered modules."""
+    """Build the default registry: PostgreSQL for jobs, optional HTTP adapters for delivered modules."""
+    import os
+
+    from src.assistant.adapters.http_adapter import build_teammate_http_adapters
+
     registry = AdapterRegistry()
     registry.register(
         PostgresGetJobAdapter(
@@ -72,8 +78,19 @@ def create_default_registry(
             database_url=database_url,
         )
     )
+
+    api_url = (internal_api_url or os.getenv("TALENTFLOW_INTERNAL_API_URL", "")).strip()
+    if enabled_http_tools is None:
+        raw_tools = os.getenv("TALENTFLOW_ENABLED_HTTP_TOOLS", "").strip()
+        enabled_http_tools = {t.strip() for t in raw_tools.split(",") if t.strip()}
+
+    http_adapters = build_teammate_http_adapters(api_url) if api_url else {}
     for name, contract in TOOL_REGISTRY.items():
-        if name not in {"get_job", "list_jobs"}:
+        if name in {"get_job", "list_jobs"}:
+            continue
+        if name in http_adapters and (not enabled_http_tools or name in enabled_http_tools):
+            registry.register(http_adapters[name])
+        else:
             registry.register(
                 UnavailableToolAdapter(
                     tool_name=name,

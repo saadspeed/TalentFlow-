@@ -451,6 +451,8 @@ class TrackingManager:
             "interview",
             "llm",
             "agent",
+            "audio",
+            "ocr",
         ):
             exp_name = config.get_experiment_name(module)
             exp = mlflow.set_experiment(exp_name)

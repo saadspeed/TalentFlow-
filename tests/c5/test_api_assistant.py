@@ -67,13 +67,18 @@ def _build_test_client(replies: list[str]):
 
 
 def test_assistant_health_endpoint():
+    from unittest.mock import patch
+
     client, _, _ = _build_test_client([])
     try:
-        resp = client.get("/api/assistant/health")
+        with patch("src.assistant.adapters.postgres_adapter.default_postgres_connection") as mock_pg:
+            mock_pg.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value.fetchone.return_value = (1,)
+            resp = client.get("/api/assistant/health")
         assert resp.status_code == 200
         body = resp.json()
         assert body["status"] == "ready"
         assert body["ollama_available"] is True
+        assert body["postgres_available"] is True
         assert body["model"] == "llama3.1:8b"
         assert "adapters" in body
     finally:

@@ -202,6 +202,10 @@ def build_teammate_http_adapters(
             body_builder=lambda a: {
                 "query": a["query"],
                 "category": a.get("filters", {}).get("category"),
+                "skills": a.get("filters", {}).get("skills"),
+                "min_years_experience": a.get("filters", {}).get("min_years_experience"),
+                "education": a.get("filters", {}).get("education"),
+                "job_title": a.get("filters", {}).get("job_title"),
                 "limit": a["top_k"],
             },
             source_extractor=lambda d: [

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import json
 from time import perf_counter
 from typing import Any
@@ -660,7 +661,32 @@ class TalentFlowAgent:
         )
 
         start = perf_counter()
-        final_state = self.graph.invoke(initial_state)
+        timed_out = False
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(self.graph.invoke, initial_state)
+        try:
+            final_state = future.result(timeout=self.agent_timeout_seconds)
+        except FuturesTimeoutError:
+            timed_out = True
+            future.cancel()
+            lang = initial_state.get("user_language", "fr")
+            final_state = {
+                **initial_state,
+                "status": "error",
+                "error_type": "timeout",
+                "error": f"Global agent timeout exceeded ({self.agent_timeout_seconds}s).",
+                "final_response": (
+                    "The assistant exceeded the global response timeout. "
+                    "Please try again with a shorter request."
+                    if lang == "en"
+                    else (
+                        "L'assistant a dépassé le délai maximal de réponse. "
+                        "Veuillez réessayer avec une question plus courte."
+                    )
+                ),
+            }
+        finally:
+            executor.shutdown(wait=not timed_out, cancel_futures=True)
         latency = round(perf_counter() - start, 3)
 
         mlflow_run_id: str | None = None

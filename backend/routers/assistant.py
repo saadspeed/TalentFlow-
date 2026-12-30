@@ -201,15 +201,32 @@ def assistant_health(
     agent: TalentFlowAgent = Depends(get_assistant_agent),
     tracker: TrackingManager = Depends(get_tracker),
 ) -> dict[str, Any]:
-    """Check health of Ollama LLM, MLflow tracking, and tool adapter statuses."""
+    """Check health of Ollama LLM, PostgreSQL, MLflow tracking, and tool adapters."""
+    from src.assistant.adapters.postgres_adapter import default_postgres_connection
+
     llm_status = agent.llm_manager.health_check()
     mlflow_status = tracker.health_check()
     adapters_status = agent.adapters.list_statuses()
 
-    overall = "ready" if llm_status.get("status") == "ready" else "degraded"
+    postgres_available = False
+    try:
+        with default_postgres_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        postgres_available = True
+    except Exception:
+        postgres_available = False
+
+    overall = (
+        "ready"
+        if llm_status.get("status") == "ready" and postgres_available
+        else "degraded"
+    )
     return {
         "status": overall,
         "ollama_available": bool(llm_status.get("ollama_available")),
+        "postgres_available": postgres_available,
         "model": llm_status.get("model", assistant_config.model_name),
         "model_installed": llm_status.get("model_installed"),
         "mlflow_available": bool(mlflow_status.get("mlflow_available")),
