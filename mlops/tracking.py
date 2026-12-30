@@ -62,6 +62,14 @@ class TrackingManager:
         "failure_count",
         "campaign_duration_seconds",
         "ram_peak_mb",
+        # Phase 4 LangGraph agent observability metrics
+        "agent_latency_seconds",
+        "agent_tool_calls_count",
+        "agent_error_count",
+        "agent_unavailable_tool_count",
+        "agent_validation_error_count",
+        "agent_blocked_count",
+        "agent_inference_count",
     }
 
     RATE_METRICS = {
@@ -307,6 +315,56 @@ class TrackingManager:
             if run_id is None:
                 return {"tracked": False, "run_id": None, "error": "tracking_disabled"}
             return {"tracked": True, "run_id": run_id, "error": None}
+        except Exception as exc:
+            return {
+                "tracked": False,
+                "run_id": None,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+
+    def log_agent_run(
+        self,
+        metrics: dict[str, Any],
+        model_name: str,
+        model_config: AssistantConfig | None = None,
+        status_label: str = "completed",
+    ) -> dict[str, Any]:
+        """Log privacy-safe LangGraph agent metrics without ever blocking execution."""
+        if not config.tracking_enabled:
+            return {"tracked": False, "run_id": None, "error": "tracking_disabled"}
+
+        filtered = {
+            k: v
+            for k, v in metrics.items()
+            if k in self.ALLOWED_METRICS and v is not None
+        }
+        try:
+            validated = self.validate_metrics(filtered)
+            parameters = self.get_model_parameters(
+                model_name=model_name,
+                model_config=model_config,
+            )
+            mlflow.set_tracking_uri(self.tracking_uri)
+            experiment = mlflow.set_experiment(config.agent_experiment)
+            with mlflow.start_run(
+                experiment_id=experiment.experiment_id,
+                run_name=f"agent-{model_name}-{status_label}",
+            ) as run:
+                mlflow.log_params(parameters)
+                mlflow.log_metrics(validated)
+                mlflow.set_tags(
+                    {
+                        "project": config.project_name,
+                        "component": "C5-Agent",
+                        "environment": config.environment,
+                        "agent_status": status_label,
+                        "personal_data_logged": "false",
+                        "prompts_logged": "false",
+                        "responses_logged": "false",
+                    }
+                )
+                return {"tracked": True, "run_id": run.info.run_id, "error": None}
         except Exception as exc:
             return {
                 "tracked": False,
