@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotation des CV</title>
+<style>
+  :root { --ink:#1d2327; --soft:#5b6670; --line:#d5dade; --paper:#fff; --desk:#eef1f3; --skill:#ffe08a; --degree:#a9d8f5; --act:#14532d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--desk); color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:24px; max-width:1240px; margin:0 auto; padding:24px; align-items:start; }
+  #cv { background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:28px 32px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.85; color:#7b858d; }
+  #cv .in { color:var(--ink); background:#f3f6ee; }
+  #cv mark { color:var(--ink); border-radius:3px; cursor:pointer; padding:1px 0; }
+  #cv mark.skill { background:var(--skill); } #cv mark.degree { background:var(--degree); }
+  aside { position:sticky; top:24px; display:grid; gap:18px; }
+  h1 { font-size:18px; margin:0; } h2 { font-size:15px; margin:0 0 6px; }
+  p, ul { margin:0; } ul { padding-left:18px; } li { margin:3px 0; }
+  .muted { color:var(--soft); font-size:14px; }
+  button { font:inherit; padding:8px 12px; border:1px solid #aab3ba; border-radius:6px; background:var(--paper); color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--ink); } button:focus-visible, input:focus-visible { outline:3px solid #2f6fb0; outline-offset:2px; }
+  button.main { background:var(--act); border-color:var(--act); color:#fff; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row button { flex:1; }
+  #skill { background:var(--skill); } #degree { background:var(--degree); }
+  input[type=number] { font:inherit; width:90px; padding:7px 8px; border:1px solid #aab3ba; border-radius:6px; }
+  progress { width:100%; height:8px; accent-color:var(--act); }
+  details { border-top:1px solid var(--line); padding-top:12px; } summary { cursor:pointer; font-weight:600; }
+  #message { min-height:1.5em; }
+  @media (max-width:900px) { .layout { grid-template-columns:1fr; } aside { position:static; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <main id="cv" aria-label="Texte du CV"></main>
+  <aside>
+    <div>
+      <h1 id="title"></h1>
+      <progress id="bar"></progress>
+      <p class="muted" id="count"></p>
+    </div>
+    <div>
+      <h2>1. Compétences du passage foncé</h2>
+      <p class="muted">Sélectionne une expression, puis clique ou tape la touche. Les répétitions sont marquées toutes seules. Un clic sur une marque l'enlève.</p>
+      <div class="row" style="margin-top:8px">
+        <button id="skill">Compétence (C)</button>
+        <button id="degree">Diplôme (D)</button>
+      </div>
+      <p class="muted" id="message" role="status"></p>
+    </div>
+    <div>
+      <h2>2. Diplômes, dans tout le CV</h2>
+      <p class="muted">Seulement le nom du diplôme : «&nbsp;Bachelor of Science&nbsp;».</p>
+    </div>
+    <div>
+      <h2>3. Années d'expérience, dans tout le CV</h2>
+      <div class="row">
+        <input id="years" type="number" min="0" max="60" step="0.5" aria-label="Années d'expérience">
+        <label><input id="unknown" type="checkbox"> impossible à dire</label>
+      </div>
+      <p class="muted" style="margin-top:6px">« Présent » ou « Current » veut dire <b id="present"></b>. Ne compte pas deux fois deux emplois simultanés.</p>
+    </div>
+    <div class="row">
+      <button id="previous">Précédent</button>
+      <button id="done" class="main">Terminé, suivant</button>
+    </div>
+    <button id="export">Télécharger mes annotations</button>
+    <details>
+      <summary>Que faut-il marquer ?</summary>
+      <ul style="margin-top:8px">
+        <li><b>Oui :</b> un outil, un logiciel, un langage, une langue, une technique, une norme, un savoir-faire nommé (« budget planning », « customer service »).</li>
+        <li><b>Oui, dans une liste de compétences seulement :</b> une qualité générale (« teamwork »).</li>
+        <li><b>Non :</b> un métier (« accountant »), une entreprise, un diplôme, un domaine d'études, une phrase d'action entière.</li>
+        <li><b>Non :</b> une compétence niée ou seulement prévue.</li>
+        <li>Choisis l'expression la plus courte qui garde son sens complet.</li>
+        <li>Ne regarde jamais le résultat du module avant d'avoir fini.</li>
+      </ul>
+    </details>
+  </aside>
+</div>
+<script>
+const DATA = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const key = "talentflow-annotation-" + DATA.lot;
+const fresh = item => ({ id: item.id, skills: [], degrees: [], years: null, years_unknown: false, done: false });
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch { saved = {}; }
+const state = DATA.items.map(item => saved[item.id] || fresh(item));
+let current = Math.max(0, state.findIndex(cv => !cv.done));
+
+function save() {
+  try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(state.map(cv => [cv.id, cv])))); }
+  catch { $("message").textContent = "Sauvegarde automatique impossible : télécharge tes annotations souvent."; }
+}
+
+function draw() {
+  const item = DATA.items[current], cv = state[current], box = $("cv");
+  box.replaceChildren();
+  const marks = [...cv.skills.map(s => [...s, "skill"]), ...cv.degrees.map(s => [...s, "degree"])];
+  const cuts = [...new Set([0, item.from, item.to, item.text.length, ...marks.flatMap(m => [m[0], m[1]])])].sort((a, b) => a - b);
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const [a, b] = [cuts[i], cuts[i + 1]], mark = marks.find(m => m[0] <= a && b <= m[1]);
+    const node = document.createElement(mark ? "mark" : "span");
+    node.textContent = item.text.slice(a, b);
+    if (a >= item.from && b <= item.to) node.classList.add("in");
+    if (mark) { node.classList.add(mark[2]); node.title = "Cliquer pour enlever"; node.onclick = () => remove(mark); }
+    box.append(node);
+  }
+  const done = state.filter(cv => cv.done).length;
+  $("title").textContent = `CV ${current + 1} sur ${state.length}${cv.done ? ", terminé" : ""}`;
+  $("bar").max = state.length; $("bar").value = done;
+  $("count").textContent = `Terminés : ${done} · ici, compétences : ${new Set(cv.skills.map(s => word(item, s))).size}, diplômes : ${cv.degrees.length}`;
+  $("years").value = cv.years ?? ""; $("unknown").checked = cv.years_unknown; $("years").disabled = cv.years_unknown;
+  $("present").textContent = new Date(item.present + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  $("previous").disabled = current === 0;
+}
+
+// Sans changer la longueur du texte, donc sans décaler les positions.
+const lower = text => text.replace(/[A-Z]/g, c => c.toLowerCase());
+const word = (item, [a, b]) => item.text.slice(a, b).toLowerCase().replace(/\s+/g, " ");
+const letter = c => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+
+function selected(item) {
+  const selection = getSelection();
+  if (!selection.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!$("cv").contains(range.commonAncestorContainer)) return null;
+  const before = document.createRange();
+  before.setStart($("cv"), 0); before.setEnd(range.startContainer, range.startOffset);
+  let a = before.toString().length, b = a + range.toString().length;
+  while (a < b && /[\s,;:|•(]/.test(item.text[a])) a++;
+  while (b > a && /[\s,;:|•)]/.test(item.text[b - 1])) b--;
+  if (a === b) return null;
+  while (a > 0 && letter(item.text[a]) && letter(item.text[a - 1])) a--;
+  while (b < item.text.length && letter(item.text[b - 1]) && letter(item.text[b])) b++;
+  return [a, b];
+}
+
+function add(kind) {
+  const item = DATA.items[current], cv = state[current], span = selected(item);
+  if (!span) { $("message").textContent = "Sélectionne d'abord une expression dans le CV."; return; }
+  let spans = [span];
+  if (kind === "skills") {
+    if (span[0] < item.from || span[1] > item.to) { $("message").textContent = "Les compétences se marquent dans le passage foncé seulement."; return; }
+    const text = lower(item.text), target = text.slice(...span);
+    for (let i = text.indexOf(target, item.from); i >= 0 && i + target.length <= item.to; i = text.indexOf(target, i + target.length)) {
+      const j = i + target.length;
+      if (i !== span[0] && !(letter(text[i]) && letter(text[i - 1])) && !(letter(text[j - 1]) && letter(text[j]))) spans.push([i, j]);
+    }
+  }
+  const free = s => ![...cv.skills, ...cv.degrees].some(m => s[0] < m[1] && m[0] < s[1]);
+  if (!free(span)) { $("message").textContent = "Cette zone est déjà marquée. Clique sur la marque pour l'enlever."; return; }
+  spans = spans.filter(free);
+  cv[kind].push(...spans);
+  $("message").textContent = `Marqué : « ${item.text.slice(...span)} »${spans.length > 1 ? `, ${spans.length} fois` : ""}`;
+  getSelection().removeAllRanges(); save(); draw();
+}
+
+function remove([a, b, kind]) {
+  const item = DATA.items[current], cv = state[current], name = word(item, [a, b]);
+  if (kind === "skill") cv.skills = cv.skills.filter(s => word(item, s) !== name);
+  else cv.degrees = cv.degrees.filter(s => s[0] !== a);
+  $("message").textContent = "Marque enlevée."; save(); draw();
+}
+
+function go(step) { current = Math.min(state.length - 1, Math.max(0, current + step)); $("message").textContent = ""; draw(); scrollTo(0, 0); const first = document.querySelector("#cv .in"); if (first) first.scrollIntoView({ block: "center" }); }
+
+$("skill").onmousedown = $("degree").onmousedown = e => e.preventDefault();
+$("skill").onclick = () => add("skills");
+$("degree").onclick = () => add("degrees");
+$("years").oninput = e => { const n = e.target.valueAsNumber; state[current].years = Number.isFinite(n) ? n : null; save(); };
+$("unknown").onchange = e => { state[current].years_unknown = e.target.checked; if (e.target.checked) state[current].years = null; save(); draw(); };
+$("previous").onclick = () => go(-1);
+$("done").onclick = () => {
+  const cv = state[current];
+  if (cv.years === null && !cv.years_unknown) { $("message").textContent = "Il manque les années d'expérience, ou la case « impossible à dire »."; return; }
+  cv.done = true; save();
+  if (current === state.length - 1) { draw(); $("message").textContent = "Dernier CV du lot. Télécharge tes annotations."; } else go(1);
+};
+$("export").onclick = () => {
+  const blob = new Blob([JSON.stringify({ lot: DATA.lot, cvs: state }, null, 1)], { type: "application/json" });
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `annotations_${DATA.lot}.json` });
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.type === "number") return;
+  if (e.key.toLowerCase() === "c") add("skills");
+  if (e.key.toLowerCase() === "d") add("degrees");
+});
+draw();
+</script>
+</body>
+</html>

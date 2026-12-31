@@ -15,3 +15,5 @@ mlflow
 dvc
 psycopg[binary]
 python-dotenv
+spacy
+httpx

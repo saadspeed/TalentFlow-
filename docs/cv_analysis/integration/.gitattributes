@@ -1,0 +1,2 @@
+# Le patch doit garder ses fins de ligne LF pour git apply, même sous Windows
+*.patch -text
