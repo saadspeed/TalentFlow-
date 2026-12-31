@@ -3,12 +3,17 @@ from fastapi import FastAPI, HTTPException, Query
 from psycopg import OperationalError
 
 from backend.database import get_connection
+from backend.routers.matching import router as matching_router
+from backend.routers.recommendations import router as recommendations_router
 
 app = FastAPI(
     title="TalentFlow AI API",
     description="Backend de la plateforme intelligente de recrutement",
     version="1.0.0"
 )
+
+app.include_router(matching_router)
+app.include_router(recommendations_router)
 
 
 @app.get("/")
