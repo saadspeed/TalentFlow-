@@ -1,0 +1,28 @@
+
+# Backend
+fastapi
+uvicorn
+pydantic
+python-dotenv
+psycopg[binary]
+
+# LLM and AI Agent
+ollama
+langchain
+langchain-ollama
+langgraph
+httpx
+
+# MLOps
+mlflow
+dvc
+
+# Data processing
+pandas
+numpy
+scikit-learn
+pyarrow
+
+# Testing
+pytest
+pytest-asyncio

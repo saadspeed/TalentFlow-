@@ -36,3 +36,9 @@ Thumbs.db
 # Fichiers temporaires
 *.log
 *.tmp
+
+# C5 - Local MLOps artifacts
+/mlflow.db
+/mlflow.db-*
+/mlruns/
+/mlartifacts/
