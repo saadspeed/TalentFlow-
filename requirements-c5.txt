@@ -26,3 +26,9 @@ pyarrow
 # Testing
 pytest
 pytest-asyncio
+
+# Multimodal extensions (Phases 10 & 11)
+faster-whisper
+pytesseract
+Pillow
+python-multipart

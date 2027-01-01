@@ -61,19 +61,41 @@ def isolated_tracking_client():
             real_conn.commit()
 
 
+def _pick_unused_pair(real_conn) -> tuple[str, str]:
+    """Select an existing (candidate_id, job_id) pair not yet present in applications."""
+    with real_conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.candidate_id, j.job_id
+            FROM candidates c
+            CROSS JOIN job_offers j
+            WHERE NOT EXISTS (
+                SELECT 1 FROM applications a
+                WHERE a.candidate_id = c.candidate_id AND a.job_id = j.job_id
+            )
+            ORDER BY c.candidate_id, j.job_id
+            LIMIT 1
+            """
+        )
+        row = cur.fetchone()
+    assert row is not None, "No unused (candidate_id, job_id) pair available for test."
+    return str(row["candidate_id"]), str(row["job_id"])
+
+
 def test_create_application_and_pg_persistence(isolated_tracking_client) -> None:
     client, real_conn = isolated_tracking_client
+    cand_id, job_id = _pick_unused_pair(real_conn)
     res = client.post(
         "/api/tracking",
-        json={"candidate_id": "cand_00001", "job_id": "job_00001"},
+        json={"candidate_id": cand_id, "job_id": job_id},
     )
     assert res.status_code == 201
     created = res.json()
     app_id = created["application_id"]
     assert app_id.startswith("app_")
     assert created["stage"] == "received"
-    assert created["candidate_id"] == "cand_00001"
-    assert created["job_id"] == "job_00001"
+    assert created["candidate_id"] == cand_id
+    assert created["job_id"] == job_id
 
     with real_conn.cursor() as cur:
         cur.execute("SELECT stage FROM applications WHERE application_id = %s", (app_id,))

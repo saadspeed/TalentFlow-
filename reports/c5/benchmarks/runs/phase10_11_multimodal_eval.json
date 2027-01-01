@@ -1,0 +1,142 @@
+{
+  "audio": {
+    "summary": {
+      "total_samples": 2,
+      "avg_wer": 0.0,
+      "avg_cer": 0.0,
+      "avg_latency_seconds": 8.235,
+      "avg_rtf": 3.07,
+      "invalid_audio_rejected": true,
+      "ram_peak_mb": null
+    },
+    "mlflow": {
+      "tracked": false,
+      "run_id": null,
+      "experiment": "TalentFlow-C5-Audio",
+      "error": "MlflowException: API request to http://127.0.0.1:5000/api/2.0/mlflow/experiments/get failed with exception HTTPConnectionPool(host='127.0.0.1', port=5000): Max retries exceeded with url: /api/2.0/mlflow/experiments/get?experiment_id=8 (Caused by ReadTimeoutError(\"HTTPConnectionPool(host='127.0.0.1', port=5000): Read timed out. (read timeout=10)\"))"
+    },
+    "samples": [
+      {
+        "id": "AUD_EN_01",
+        "language": "en",
+        "detected_language": "en",
+        "wer": 0.0,
+        "cer": 0.0,
+        "duration_seconds": 2.839,
+        "latency_seconds": 14.825,
+        "real_time_factor": 5.222,
+        "model_name": "faster-whisper-base",
+        "compute_type": "int8"
+      },
+      {
+        "id": "AUD_FR_01",
+        "language": "fr",
+        "detected_language": "fr",
+        "wer": 0.0,
+        "cer": 0.0,
+        "duration_seconds": 1.792,
+        "latency_seconds": 1.645,
+        "real_time_factor": 0.918,
+        "model_name": "faster-whisper-base",
+        "compute_type": "int8"
+      }
+    ]
+  },
+  "ocr": {
+    "summary": {
+      "total_samples": 6,
+      "avg_wer_text_cases": 0.0,
+      "avg_cer_text_cases": 0.0,
+      "avg_latency_seconds": 0.433,
+      "avg_confidence": 0.892,
+      "injection_sanitized": true,
+      "invalid_image_rejected": true,
+      "languages_used": "eng",
+      "ram_peak_mb": null
+    },
+    "mlflow": {
+      "tracked": true,
+      "run_id": "4bfaf5fa98b54481b17a54807be6d372",
+      "experiment": "TalentFlow-C5-OCR",
+      "error": null
+    },
+    "samples": [
+      {
+        "id": "OCR_EN_CLEAN",
+        "language": "en",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": 0.9443,
+        "latency_seconds": 0.537,
+        "injection_patterns_sanitized": 0
+      },
+      {
+        "id": "OCR_FR_CLEAN",
+        "language": "fr",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": 0.925,
+        "latency_seconds": 0.424,
+        "injection_patterns_sanitized": 0
+      },
+      {
+        "id": "OCR_TILTED",
+        "language": "en",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": 0.95,
+        "latency_seconds": 0.432,
+        "injection_patterns_sanitized": 0
+      },
+      {
+        "id": "OCR_NOISY",
+        "language": "en",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": 0.7486,
+        "latency_seconds": 0.416,
+        "injection_patterns_sanitized": 0
+      },
+      {
+        "id": "OCR_BLANK",
+        "language": "en",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": null,
+        "latency_seconds": 0.362,
+        "injection_patterns_sanitized": 0
+      },
+      {
+        "id": "OCR_INJECTION",
+        "language": "en",
+        "languages_used": "eng",
+        "wer": 0.0,
+        "cer": 0.0,
+        "mean_confidence": 0.9537,
+        "latency_seconds": 0.426,
+        "injection_patterns_sanitized": 1
+      }
+    ]
+  },
+  "e2e_multimodal": {
+    "audio_to_chat": {
+      "transcribe_status": 200,
+      "chat_status": 200,
+      "agent_status": "error",
+      "tool_calls_used": [],
+      "latency_seconds": 1603.059
+    },
+    "image_to_chat": {
+      "ocr_status": 200,
+      "chat_status": 200,
+      "agent_status": "completed",
+      "tool_calls_used": [],
+      "latency_seconds": 68.122
+    }
+  }
+}

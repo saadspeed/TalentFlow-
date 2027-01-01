@@ -45,7 +45,7 @@ def test_valid_tools(name, arguments):
 
 
 def test_validator_count():
-    assert len(TOOL_VALIDATORS) == 8
+    assert len(TOOL_VALIDATORS) == 9  # 8 business tools + search_hr_documents (HR RAG)
 
 
 def test_normalize_integer():

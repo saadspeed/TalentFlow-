@@ -1,0 +1,141 @@
+{
+  "base_url": "http://localhost:5173",
+  "health": {
+    "status": "healthy",
+    "database": "connected"
+  },
+  "assistant_health": {
+    "status": "ready",
+    "ollama_available": true,
+    "postgres_available": true,
+    "model": "llama3.1:8b",
+    "model_installed": true,
+    "mlflow_available": false,
+    "adapters": {
+      "search_candidates": "connected",
+      "analyze_cv": "connected",
+      "match_candidate": "unavailable",
+      "recommend_candidates": "unavailable",
+      "generate_interview": "unavailable",
+      "get_job": "connected",
+      "list_jobs": "connected",
+      "get_recruitment_status": "unavailable"
+    }
+  },
+  "tests": [
+    {
+      "test_id": "T1_simple_conversation",
+      "prompt": "Bonjour, présente-moi tes fonctionnalités.",
+      "http_status": 200,
+      "elapsed_seconds": 88.187,
+      "status": "completed",
+      "session_id": "sess_92e25b1ea4f44901",
+      "model": "llama3.1:8b",
+      "tool_calls_used": [],
+      "sources": [],
+      "reply": "Je suis un assistant de recrutement qui peut vous aider à trouver les candidats les plus adaptés pour vos offres d'emploi. Voici les fonctionnalités que je peux vous proposer :\n\n* Recherche de candidats en fonction de critères tels que les compétences, l'expérience ou les critères professionnels.\n* Analyse du CV d'un candidat pour extraire des informations professionnelles.\n* Comparaison d'un candidat avec une offre d'emploi pour évaluer son adaptation.\n* Recommendation des candidats les plus adaptés pour une offre d'emploi.\n* Génération de questions d'entretien pour un candidat et une offre d'emploi.\n* Récupération d'informations sur une offre d'emploi.\n* Liste des offres d'emploi disponibles.\n* Récupération du statut de la pipeline de recrutement et des applications pour une offre d'emploi.\n\nSi vous avez besoin d'aide pour l'une de ces tâches, n'hésitez pas à me le faire savoir !"
+    },
+    {
+      "test_id": "T2_list_jobs_postgres",
+      "prompt": "Donne-moi les offres d'emploi disponibles.",
+      "http_status": 200,
+      "elapsed_seconds": 8.345,
+      "status": "completed",
+      "session_id": "sess_8afe283c047c4fd7",
+      "model": "llama3.1:8b",
+      "tool_calls_used": [
+        "list_jobs"
+      ],
+      "sources": [
+        {
+          "type": "job",
+          "id": "job_00001"
+        },
+        {
+          "type": "job",
+          "id": "job_00002"
+        },
+        {
+          "type": "job",
+          "id": "job_00003"
+        },
+        {
+          "type": "job",
+          "id": "job_00004"
+        },
+        {
+          "type": "job",
+          "id": "job_00005"
+        },
+        {
+          "type": "job",
+          "id": "job_00006"
+        },
+        {
+          "type": "job",
+          "id": "job_00007"
+        },
+        {
+          "type": "job",
+          "id": "job_00008"
+        },
+        {
+          "type": "job",
+          "id": "job_00009"
+        },
+        {
+          "type": "job",
+          "id": "job_00010"
+        }
+      ],
+      "reply": "Voici 10 offres disponibles sur 849 :\n- job_00001: Sales Specialist (Google)\n- job_00002: Apple Solutions Consultant (Apple)\n- job_00003: Licensing Coordinator - Consumer Products (Netflix)\n- job_00004: Web Designer (Robert Half)\n- job_00005: Web Developer (TrackFive)\n- job_00006: Frontend Web Developer (DesignUps)\n- job_00007: Remote Website Designer (Equisolve, Inc.)\n- job_00008: Web Designer (Zander Insurance Agency)\n- job_00009: Web Designer (Tuff)\n- job_00010: SR. Web Designer (General Dynamics Information Technology)"
+    },
+    {
+      "test_id": "T3_get_job_00001",
+      "prompt": "Donne-moi les détails de job_00001.",
+      "http_status": 200,
+      "elapsed_seconds": 76.272,
+      "status": "completed",
+      "session_id": "sess_03dbd6c0a0254923",
+      "model": "llama3.1:8b",
+      "tool_calls_used": [
+        "get_job"
+      ],
+      "sources": [
+        {
+          "type": "job",
+          "id": "job_00001"
+        }
+      ],
+      "reply": "Offre job_00001 : Sales Specialist chez Google.\nDescription : minimum qualifications\nbachelors degree or equivalent practical experience years of experience in saas or productivity tools businessexperience managing enterprise accounts with sales cycles\npreferred qualifications\nyears of experience building strategic business partnerships with enterprise customersability to work through and with a reseller ecosystem to scale the businessability to plan pitch and execute a territory business strategyability to build relationships and to deliver results in a crossfunctionalmatrixed environmentability to identify crosspromoting and uppromoting opportunities within the existing account baseexcellent account management writtenverbal communication strategic and analyticalthinking skills\nabout the job\nas a member of the google cloud team you inspire leading companies schools and government agencies to work smarter with google tools like google workspace ..."
+    },
+    {
+      "test_id": "T4_s4_search_and_analyze",
+      "prompt": "Trouve trois développeurs Python, puis analyse le CV du premier candidat.",
+      "http_status": 200,
+      "elapsed_seconds": 85.486,
+      "status": "completed",
+      "session_id": "sess_9e6065eb2b634d3f",
+      "model": "llama3.1:8b",
+      "tool_calls_used": [
+        "search_candidates",
+        "analyze_cv"
+      ],
+      "sources": [
+        {
+          "type": "candidate",
+          "id": "cand_02590"
+        },
+        {
+          "type": "candidate",
+          "id": "cand_02489"
+        },
+        {
+          "type": "candidate",
+          "id": "cand_02394"
+        }
+      ],
+      "reply": "### Résultats de recherche\n\n1. **cand_02590**\n   - Catégorie : PYTHON_DEVELOPER\n   - Score de pertinence : 0.8065\n   - Compétences correspondantes : Python, Django, Excel, HTML, Java\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n2. **cand_02489**\n   - Catégorie : DATA_SCIENCE\n   - Score de pertinence : 0.7973\n   - Compétences correspondantes : Python, C++, Data Science, Deep Learning, GCP\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n3. **cand_02394**\n   - Catégorie : AVIATION\n   - Score de pertinence : 0.7494\n   - Compétences correspondantes : Python, .NET, C++, CSS, Docker\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n\n### Analyse détaillée du premier candidat\n\n- **Identifiant** : cand_02590\n- **Compétences extraites** : operating systems, Windows, Excel, Microsoft Office, PowerPoint, Python, Programming, HTML, NumPy, pandas, SOAP, MySQL, Django, C, Java\n- **Compétences normalisées ESCO** : operating systems, use spreadsheets software, use microsoft office, use presentation software, Python (computer programming), MySQL, Java (computer programming)\n- **Expérience professionnelle** : Non disponible\n- **Formation** : B.E. Electronics Mumbai\n\n### Conclusion\n\nLe premier candidat est cand_02590. Voici ses informations :\n\n* Nom : [Non disponible]\n* Catégorie : Développeur Python\n* Relevance score : 0,8065\n* Explications : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n* Compétences correspondantes : Python, Django, Excel, HTML, Java\n* Éducation : B.E. Electronics Mumbai\n\nAnalyse du CV :\n\n* Compétences : Python, Django, Excel, HTML, Java\n* Expérience : [Non disponible]\n* Éducation : B.E. Electronics Mumbai\n\nIl est important de noter que les informations fournies sont basées sur les données disponibles et peuvent ne pas être exhaustives. Il est recommandé de vérifier les informations avec le candidat pour obtenir une vision plus complète de ses compétences et de son expérience.\n\nRappel : cette synthèse est une aide à la décision objective. La décision finale de recrutement appartient toujours au recruteur humain."
+    }
+  ]
+}

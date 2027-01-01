@@ -72,7 +72,7 @@ class AssistantConfig:
         default_factory=lambda: _env_float("LLM_TIMEOUT", 180.0)
     )
     keep_alive: str = field(
-        default_factory=lambda: os.getenv("LLM_KEEP_ALIVE", "5m")
+        default_factory=lambda: os.getenv("LLM_KEEP_ALIVE", "15m")
     )
 
     # Assistant configuration
@@ -84,6 +84,20 @@ class AssistantConfig:
     )
     max_history_messages: int = field(
         default_factory=lambda: _env_int("ASSISTANT_MAX_HISTORY_MESSAGES", 10)
+    )
+
+    # Teammate HTTP business adapter configuration (no hardcoded URLs)
+    internal_api_url: str = field(
+        default_factory=lambda: os.getenv("TALENTFLOW_INTERNAL_API_URL", "").strip()
+    )
+    enabled_http_tools: str = field(
+        default_factory=lambda: os.getenv("TALENTFLOW_ENABLED_HTTP_TOOLS", "").strip()
+    )
+    http_adapter_timeout: float = field(
+        default_factory=lambda: _env_float("TALENTFLOW_HTTP_TIMEOUT", 30.0)
+    )
+    http_probe_timeout: float = field(
+        default_factory=lambda: _env_float("TALENTFLOW_HTTP_PROBE_TIMEOUT", 2.0)
     )
 
     # Security & privacy
@@ -120,6 +134,12 @@ class AssistantConfig:
 
         if self.max_history_messages <= 0:
             raise ValueError("Invalid history limit.")
+
+        if self.http_adapter_timeout <= 0:
+            raise ValueError("HTTP adapter timeout must be positive.")
+
+        if self.http_probe_timeout <= 0:
+            raise ValueError("HTTP probe timeout must be positive.")
 
         if self.log_personal_data:
             raise ValueError("Logging personal data is forbidden by policy.")

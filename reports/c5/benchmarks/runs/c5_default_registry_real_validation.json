@@ -1,0 +1,80 @@
+{
+  "base_url": "http://127.0.0.1:8001",
+  "default_registry_statuses": {
+    "search_candidates": "connected",
+    "analyze_cv": "connected",
+    "match_candidate": "unavailable",
+    "recommend_candidates": "unavailable",
+    "generate_interview": "unavailable",
+    "get_job": "connected",
+    "list_jobs": "connected",
+    "get_recruitment_status": "unavailable"
+  },
+  "direct_tools": {
+    "list_jobs": {
+      "status": "ok",
+      "latency_s": 0.026,
+      "total": 849
+    },
+    "get_job": {
+      "status": "ok",
+      "latency_s": 0.019,
+      "job_title": "Sales Specialist"
+    },
+    "search_candidates": {
+      "status": "success",
+      "latency_s": 20.53,
+      "total": 3,
+      "top_ids": [
+        "cand_02590",
+        "cand_02587",
+        "cand_02394"
+      ]
+    },
+    "analyze_cv": {
+      "status": "success",
+      "latency_s": 10.075,
+      "skills_count": 13
+    }
+  },
+  "s4_real": {
+    "prompt": "Trouve trois développeurs Python, puis analyse le CV du premier candidat.",
+    "status": "completed",
+    "tool_calls_used": [
+      "search_candidates",
+      "analyze_cv"
+    ],
+    "first_search_candidate_id": "cand_02590",
+    "analyzed_candidate_id": "cand_02590",
+    "exact_id_match": true,
+    "all_3_candidates_in_reply": true,
+    "active_candidate_id": "cand_02590",
+    "sources": [
+      {
+        "type": "candidate",
+        "id": "cand_02590"
+      },
+      {
+        "type": "candidate",
+        "id": "cand_02489"
+      },
+      {
+        "type": "candidate",
+        "id": "cand_02394"
+      }
+    ],
+    "latency_seconds": 77.355,
+    "timing_breakdown": {
+      "model_load_seconds": 0.015,
+      "prompt_eval_seconds": 0.518,
+      "first_inference_seconds": 14.48,
+      "tool_execution_seconds": 1.03,
+      "second_inference_seconds": 61.826,
+      "tool_search_candidates_seconds": 0.636,
+      "tool_analyze_cv_seconds": 0.393,
+      "total_agent_seconds": 77.355
+    },
+    "mlflow_run_id": "8cc71708e2a6446b883e2f68f0041de1",
+    "reply": "### Résultats de recherche\n\n1. **cand_02590**\n   - Catégorie : PYTHON_DEVELOPER\n   - Score de pertinence : 0.8065\n   - Compétences correspondantes : Python, Django, Excel, HTML, Java\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n2. **cand_02489**\n   - Catégorie : DATA_SCIENCE\n   - Score de pertinence : 0.7973\n   - Compétences correspondantes : Python, C++, Data Science, Deep Learning, GCP\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n3. **cand_02394**\n   - Catégorie : AVIATION\n   - Score de pertinence : 0.7494\n   - Compétences correspondantes : Python, .NET, C++, CSS, Docker\n   - Explication : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n\n### Analyse détaillée du premier candidat\n\n- **Identifiant** : cand_02590\n- **Compétences extraites** : operating systems, Windows, Excel, Microsoft Office, PowerPoint, Python, Programming, HTML, NumPy, pandas, SOAP, MySQL, Django, C, Java\n- **Compétences normalisées ESCO** : operating systems, use spreadsheets software, use microsoft office, use presentation software, Python (computer programming), MySQL, Java (computer programming)\n- **Expérience professionnelle** : Non disponible\n- **Formation** : B.E. Electronics Mumbai\n\n### Conclusion\n\nLe premier candidat est cand_02590. Voici ses informations :\n\n* Nom : [Non disponible]\n* Catégorie : Développeur Python\n* Relevance score : 0,8065\n* Explications : Correspondance sur les compétences : Python. Forte proximité sémantique (embeddings multilingues E5).\n* Compétences correspondantes : Python, Django, Excel, HTML, Java\n* Éducation : B.E. Electronics Mumbai\n\nAnalyse du CV :\n\n* Compétences : Python, Django, Excel, HTML, Java\n* Expérience : [Non disponible]\n* Éducation : B.E. Electronics Mumbai\n\nIl est important de noter que les informations fournies sont basées sur les données disponibles et peuvent ne pas être exhaustives. Il est recommandé de vérifier les informations avec le candidat pour obtenir une vision plus complète de ses compétences et de son expérience.\n\nRappel : cette synthèse est une aide à la décision objective. La décision finale de recrutement appartient toujours au recruteur humain."
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "step3_interview": {
+    "status": "error",
+    "latency_s": 180.082,
+    "error_type": "LLMTimeoutError",
+    "detail": "La génération LLM a dépassé le délai maximal autorisé."
+  },
+  "step2_recommendations_cold": {
+    "http_status": 200,
+    "latency_s": 530.364,
+    "total_candidates_evaluated": 2647,
+    "recommendations": [
+      {
+        "rank": 1,
+        "candidate_id": "cand_00707",
+        "category": "HEALTHCARE",
+        "final_score": 71.5
+      },
+      {
+        "rank": 2,
+        "candidate_id": "cand_01042",
+        "category": "SALES",
+        "final_score": 59.4
+      },
+      {
+        "rank": 3,
+        "candidate_id": "cand_02095",
+        "category": "PUBLIC_RELATIONS",
+        "final_score": 59.34
+      }
+    ]
+  },
+  "step2_recommendations_warm": {
+    "http_status": 200,
+    "latency_s": 3.581,
+    "total_candidates_evaluated": 2647,
+    "recommendations": [
+      {
+        "rank": 1,
+        "candidate_id": "cand_00707",
+        "category": "HEALTHCARE",
+        "final_score": 71.5
+      },
+      {
+        "rank": 2,
+        "candidate_id": "cand_01042",
+        "category": "SALES",
+        "final_score": 59.4
+      },
+      {
+        "rank": 3,
+        "candidate_id": "cand_02095",
+        "category": "PUBLIC_RELATIONS",
+        "final_score": 59.34
+      }
+    ]
+  },
+  "matching_cache_files": [
+    {
+      "name": ".gitignore",
+      "size_bytes": 16
+    },
+    {
+      "name": "candidate_embeddings.npy",
+      "size_bytes": 8147072
+    },
+    {
+      "name": "candidate_embeddings_meta.json",
+      "size_bytes": 251077
+    }
+  ]
+}

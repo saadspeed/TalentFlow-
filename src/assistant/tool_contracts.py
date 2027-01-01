@@ -149,13 +149,39 @@ class GetRecruitmentStatusArguments(ToolArguments):
     )
 
 
+class SearchHRDocumentsArguments(QuantityArguments):
+    """Arguments for `search_hr_documents` (HR Knowledge Base RAG — C5)."""
+
+    query: str = Field(
+        min_length=2,
+        max_length=500,
+        description="Question or keywords to search inside internal HR policy/guide documents.",
+    )
+    top_k: int = Field(
+        default=4,
+        gt=0,
+        le=10,
+        description="Maximum number of document passages to retrieve.",
+    )
+
+
 class ToolResult(BaseModel):
     """Standardized response envelope returned by every assistant tool adapter."""
 
     model_config = ConfigDict(extra="forbid")
 
     tool_name: str
-    status: Literal["ok", "unavailable", "not_found", "validation_error", "error"]
+    status: Literal[
+        "ok",
+        "success",
+        "unavailable",
+        "partial",
+        "not_found",
+        "validation_error",
+        "execution_error",
+        "unauthorized",
+        "error",
+    ]
     data: dict[str, Any] | list[Any] | None = None
     message: str | None = None
     error_code: str | None = None
@@ -309,6 +335,17 @@ TOOL_CONTRACTS: tuple[ToolContract, ...] = (
             "Present in frontend/API_CONTRACTS.md (GET /api/tracking?job_id=...) "
             "and required by test benchmark scenarios BENCH_059 and BENCH_060."
         ),
+    ),
+    ToolContract(
+        name="search_hr_documents",
+        module="Base documentaire RH (RAG) — Aymane (C5)",
+        description=(
+            "Search internal authorized HR policy documents, recruitment guides, "
+            "and interview procedures. Never use search_candidates for HR policies."
+        ),
+        validator=SearchHRDocumentsArguments,
+        backend_endpoint="POST /api/assistant/kb/search",
+        contract_status="confirmed",
     ),
 )
 

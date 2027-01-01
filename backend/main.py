@@ -1,9 +1,12 @@
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from psycopg import OperationalError
 
 from backend.database import get_connection
+from backend.routers.assistant import router as assistant_router
 from backend.routers.interviews import router as interviews_router
 from backend.routers.jobs import router as jobs_router
 from backend.routers.matching import router as matching_router
@@ -19,12 +22,30 @@ app = FastAPI(
     version="1.0.0"
 )
 
+_cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://127.0.0.1:5173,http://localhost:5173",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Recruiter-Id"],
+)
+
 app.include_router(jobs_router)
 app.include_router(tracking_router)
 app.include_router(interviews_router)
 app.include_router(search_router)
 app.include_router(matching_router)
 app.include_router(recommendations_router)
+app.include_router(assistant_router)
 
 try:
     from backend.routers.cv_analysis import router as cv_analysis_router

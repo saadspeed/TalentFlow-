@@ -330,20 +330,242 @@ export function checkInterviewsLLMHealth() {
   return requestJson('/api/interviews/health')
 }
 
-export function askHrAssistant({ message, history = [] }) {
+export function askHrAssistant({ message, history = [], sessionId = null, documentContext = null }) {
+  const payload = { message, history }
+  if (sessionId) {
+    payload.session_id = sessionId
+  }
+  if (documentContext) {
+    payload.document_context = documentContext
+  }
   return callFutureEndpoint({
     endpoint: '/api/assistant/chat',
     method: 'POST',
-    body: { message, history },
+    body: payload,
     expectedPayload: {
-      message: 'Quels profils Python sont disponibles pour le poste job_00012 ?',
+      message: 'Donne-moi les détails de job_00001.',
       history: [],
+      session_id: null,
+      document_context: null,
     },
     expectedResponse: {
-      reply: 'Voici une synthèse basée sur les modules connectés...',
-      sources: [{ type: 'candidate', id: 'cand_00142' }],
+      reply: 'Voici les informations vérifiées...',
+      sources: [{ type: 'job', id: 'job_00001' }],
+      session_id: 'sess_xxxxxxxx',
+      status: 'completed',
+      tool_calls_used: ['get_job'],
     },
   })
+}
+
+export async function streamHrAssistant({
+  message,
+  history = [],
+  sessionId = null,
+  documentContext = null,
+  signal = undefined,
+  onEvent = () => {},
+}) {
+  const payload = { message, history }
+  if (sessionId) payload.session_id = sessionId
+  if (documentContext) payload.document_context = documentContext
+
+  const response = await fetch('/api/assistant/chat/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() || ''
+
+    for (const block of blocks) {
+      const dataLine = block
+        .split('\n')
+        .find((line) => line.startsWith('data:'))
+      if (!dataLine) continue
+      const jsonText = dataLine.slice(5).trim()
+      if (!jsonText) continue
+      try {
+        const parsed = JSON.parse(jsonText)
+        onEvent(parsed)
+      } catch {
+        // Ignore malformed event chunk
+      }
+    }
+  }
+}
+
+export async function submitAssistantFeedback({
+  sessionId,
+  responseId,
+  helpful,
+  category = null,
+  comment = null,
+  toolUsed = null,
+  latencySeconds = null,
+}) {
+  return requestJson('/api/assistant/feedback', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: sessionId,
+      response_id: responseId,
+      helpful,
+      category,
+      comment,
+      tool_used: toolUsed,
+      latency_seconds: latencySeconds,
+    }),
+  })
+}
+
+export async function listHrKbDocuments() {
+  return requestJson('/api/assistant/kb/documents')
+}
+
+export async function uploadHrKbDocument(file, shared = false) {
+  const form = new FormData()
+  form.append('file', file, file.name || 'hr_doc.pdf')
+  form.append('shared', String(shared))
+  const response = await fetch('/api/assistant/kb/documents', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
+export async function deleteHrKbDocument(docId) {
+  return requestJson(`/api/assistant/kb/documents/${encodeURIComponent(docId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function searchHrKbDocuments(query, topK = 4) {
+  return requestJson('/api/assistant/kb/search', {
+    method: 'POST',
+    body: JSON.stringify({ query, top_k: topK }),
+  })
+}
+
+export async function fetchAssistantHealth() {
+  return requestJson('/api/assistant/health')
+}
+
+export async function fetchAssistantHardware() {
+  return requestJson('/api/assistant/hardware')
+}
+
+export async function updateAssistantHardwareProfile(profile) {
+  return requestJson('/api/assistant/hardware/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ profile }),
+  })
+}
+
+export async function transcribeAssistantAudio(audioBlob, filename = 'recording.webm', language = null) {
+  const form = new FormData()
+  form.append('file', audioBlob, filename)
+  if (language) {
+    form.append('language', language)
+  }
+
+  const response = await fetch('/api/assistant/audio/transcribe', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
+export async function extractAssistantDocumentText(docFile) {
+  const form = new FormData()
+  form.append('file', docFile, docFile.name || 'document.pdf')
+
+  const response = await fetch('/api/assistant/document/extract', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
+export async function extractAssistantImageText(imageFile) {
+  const form = new FormData()
+  form.append('file', imageFile, imageFile.name || 'document.png')
+
+  const response = await fetch('/api/assistant/image/extract', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
 }
 
 export function fetchTrackingPipeline({ jobId, stage, search, limit = 100, offset = 0 } = {}) {

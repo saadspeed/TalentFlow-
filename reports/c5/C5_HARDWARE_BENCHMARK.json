@@ -1,0 +1,271 @@
+{
+  "generated_at_utc": "2027-01-01T19:07:53Z",
+  "model": "llama3.1:8b",
+  "ollama_url": "http://127.0.0.1:11434",
+  "hardware": {
+    "os_name": "Windows",
+    "os_release": "10",
+    "architecture": "AMD64",
+    "is_docker": false,
+    "cpu": {
+      "model": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+      "physical_cores": 4,
+      "logical_cores": 8,
+      "utilization_percent": 19.4
+    },
+    "memory": {
+      "total_gb": 15.68,
+      "available_gb": 4.35,
+      "used_percent": 72.2
+    },
+    "gpus": [
+      {
+        "vendor": "intel",
+        "name": "Intel(R) UHD Graphics",
+        "vram_total_mb": 1024,
+        "vram_free_mb": null,
+        "backend": "none",
+        "usable_for_inference": false,
+        "driver_version": "31.0.101.2135"
+      }
+    ],
+    "torch_version": "2.16.0+cpu",
+    "torch_cuda_available": false,
+    "torch_mps_available": false,
+    "ollama": {
+      "base_url": "http://127.0.0.1:11434",
+      "is_remote": false,
+      "reachable": true,
+      "version": "0.40.26",
+      "active_model": null,
+      "model_size_mb": null,
+      "model_vram_mb": null,
+      "quantization": null,
+      "digest": null,
+      "cpu_gpu_split": "unknown"
+    }
+  },
+  "auto_profile": {
+    "requested_profile": "AUTO",
+    "effective_profile": "BALANCED",
+    "execution_mode": "CPU_ONLY",
+    "fallback_reason": null,
+    "num_thread": 6,
+    "num_ctx": 2048,
+    "num_predict": 256,
+    "interview_num_predict": 512,
+    "keep_alive": "15m",
+    "embedding_batch_size": 16,
+    "whisper_device": "cpu",
+    "whisper_compute_type": "int8",
+    "whisper_cpu_threads": 4,
+    "max_concurrent_inferences": 1,
+    "llm_timeout_seconds": 180.0,
+    "interview_ollama_timeout_seconds": 300.0,
+    "interview_http_timeout_seconds": 320.0,
+    "agent_default_timeout_seconds": 180.0,
+    "agent_interview_timeout_seconds": 360.0,
+    "proxy_timeout_seconds": 390.0
+  },
+  "profiles_resolved": {
+    "ECO": {
+      "requested_profile": "ECO",
+      "effective_profile": "ECO",
+      "execution_mode": "CPU_ONLY",
+      "fallback_reason": null,
+      "num_thread": 4,
+      "num_ctx": 1536,
+      "num_predict": 224,
+      "interview_num_predict": 448,
+      "keep_alive": "5m",
+      "embedding_batch_size": 8,
+      "whisper_device": "cpu",
+      "whisper_compute_type": "int8",
+      "whisper_cpu_threads": 2,
+      "max_concurrent_inferences": 1,
+      "llm_timeout_seconds": 240.0,
+      "interview_ollama_timeout_seconds": 360.0,
+      "interview_http_timeout_seconds": 380.0,
+      "agent_default_timeout_seconds": 240.0,
+      "agent_interview_timeout_seconds": 420.0,
+      "proxy_timeout_seconds": 450.0
+    },
+    "BALANCED": {
+      "requested_profile": "BALANCED",
+      "effective_profile": "BALANCED",
+      "execution_mode": "CPU_ONLY",
+      "fallback_reason": null,
+      "num_thread": 6,
+      "num_ctx": 2048,
+      "num_predict": 256,
+      "interview_num_predict": 512,
+      "keep_alive": "15m",
+      "embedding_batch_size": 16,
+      "whisper_device": "cpu",
+      "whisper_compute_type": "int8",
+      "whisper_cpu_threads": 4,
+      "max_concurrent_inferences": 1,
+      "llm_timeout_seconds": 180.0,
+      "interview_ollama_timeout_seconds": 300.0,
+      "interview_http_timeout_seconds": 320.0,
+      "agent_default_timeout_seconds": 180.0,
+      "agent_interview_timeout_seconds": 360.0,
+      "proxy_timeout_seconds": 390.0
+    },
+    "PERFORMANCE": {
+      "requested_profile": "PERFORMANCE",
+      "effective_profile": "BALANCED",
+      "execution_mode": "CPU_ONLY",
+      "fallback_reason": "No compatible GPU detected for llama3.1:8b; safely fell back from PERFORMANCE to BALANCED (CPU_ONLY).",
+      "num_thread": 6,
+      "num_ctx": 2048,
+      "num_predict": 256,
+      "interview_num_predict": 512,
+      "keep_alive": "15m",
+      "embedding_batch_size": 16,
+      "whisper_device": "cpu",
+      "whisper_compute_type": "int8",
+      "whisper_cpu_threads": 4,
+      "max_concurrent_inferences": 1,
+      "llm_timeout_seconds": 180.0,
+      "interview_ollama_timeout_seconds": 300.0,
+      "interview_http_timeout_seconds": 320.0,
+      "agent_default_timeout_seconds": 180.0,
+      "agent_interview_timeout_seconds": 360.0,
+      "proxy_timeout_seconds": 390.0
+    }
+  },
+  "inference_executed": true,
+  "profiles_benchmarked": {
+    "ECO": {
+      "options": {
+        "num_thread": 4,
+        "num_ctx": 1536,
+        "num_predict": 224,
+        "keep_alive": "5m",
+        "llm_timeout_seconds": 240.0,
+        "interview_http_timeout_seconds": 380.0,
+        "agent_interview_timeout_seconds": 420.0,
+        "proxy_timeout_seconds": 450.0
+      },
+      "cold_run": {
+        "ok": true,
+        "timeout": false,
+        "wall_seconds": 64.882,
+        "load_duration_seconds": 47.817,
+        "prompt_eval_seconds": 2.53,
+        "eval_tokens": 62,
+        "tokens_per_second": 4.38,
+        "cpu_percent": 54.3,
+        "ram_used_percent_after": 91.9,
+        "ram_delta_mb": 3292.7
+      },
+      "warm_runs": [
+        {
+          "ok": true,
+          "timeout": false,
+          "wall_seconds": 14.068,
+          "load_duration_seconds": 0.01,
+          "prompt_eval_seconds": 0.221,
+          "eval_tokens": 62,
+          "tokens_per_second": 4.59,
+          "cpu_percent": 63.4,
+          "ram_used_percent_after": 89.0,
+          "ram_delta_mb": -458.0
+        },
+        {
+          "ok": true,
+          "timeout": false,
+          "wall_seconds": 22.037,
+          "load_duration_seconds": 0.018,
+          "prompt_eval_seconds": 0.186,
+          "eval_tokens": 62,
+          "tokens_per_second": 2.89,
+          "cpu_percent": 80.5,
+          "ram_used_percent_after": 91.5,
+          "ram_delta_mb": 402.8
+        }
+      ],
+      "summary": {
+        "total_runs": 3,
+        "success_rate": 1.0,
+        "timeout_count": 0,
+        "error_count": 0,
+        "p50_latency_seconds": 22.037,
+        "p95_latency_seconds": 60.598,
+        "warm_p50_latency_seconds": 18.052,
+        "mean_tokens_per_second": 3.95,
+        "cold_load_seconds": 47.817,
+        "cold_prompt_eval_seconds": 2.53
+      }
+    },
+    "BALANCED": {
+      "options": {
+        "num_thread": 6,
+        "num_ctx": 2048,
+        "num_predict": 256,
+        "keep_alive": "15m",
+        "llm_timeout_seconds": 180.0,
+        "interview_http_timeout_seconds": 320.0,
+        "agent_interview_timeout_seconds": 360.0,
+        "proxy_timeout_seconds": 390.0
+      },
+      "cold_run": {
+        "ok": true,
+        "timeout": false,
+        "wall_seconds": 38.544,
+        "load_duration_seconds": 14.804,
+        "prompt_eval_seconds": 4.099,
+        "eval_tokens": 62,
+        "tokens_per_second": 3.26,
+        "cpu_percent": 75.4,
+        "ram_used_percent_after": 95.2,
+        "ram_delta_mb": 584.9
+      },
+      "warm_runs": [
+        {
+          "ok": true,
+          "timeout": false,
+          "wall_seconds": 20.875,
+          "load_duration_seconds": 0.014,
+          "prompt_eval_seconds": 0.305,
+          "eval_tokens": 62,
+          "tokens_per_second": 3.12,
+          "cpu_percent": 95.8,
+          "ram_used_percent_after": 92.9,
+          "ram_delta_mb": -358.7
+        },
+        {
+          "ok": true,
+          "timeout": false,
+          "wall_seconds": 17.534,
+          "load_duration_seconds": 0.007,
+          "prompt_eval_seconds": 0.203,
+          "eval_tokens": 62,
+          "tokens_per_second": 3.68,
+          "cpu_percent": 88.5,
+          "ram_used_percent_after": 93.1,
+          "ram_delta_mb": 31.7
+        }
+      ],
+      "summary": {
+        "total_runs": 3,
+        "success_rate": 1.0,
+        "timeout_count": 0,
+        "error_count": 0,
+        "p50_latency_seconds": 20.875,
+        "p95_latency_seconds": 36.777,
+        "warm_p50_latency_seconds": 19.204,
+        "mean_tokens_per_second": 3.35,
+        "cold_load_seconds": 14.804,
+        "cold_prompt_eval_seconds": 4.099
+      }
+    }
+  },
+  "mlflow": {
+    "tracked": true,
+    "run_id": "0388087e51f34205bcd89eedaf3240c1",
+    "experiment": "TalentFlow-C5-Hardware-Performance",
+    "error": null
+  }
+}

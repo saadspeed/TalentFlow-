@@ -1,0 +1,86 @@
+{
+  "metadata": {
+    "project": "TalentFlow AI",
+    "owner": "Aymane (C5)",
+    "date": "2027-01-01",
+    "branch": "integration/c5-final",
+    "base_commit": "d7aa2c1",
+    "synced_with_origin_main": "7b490df",
+    "llm_model": "llama3.1:8b",
+    "mlflow_local_version": "3.19.0",
+    "mlflow_docker_image": "ghcr.io/mlflow/mlflow:v3.1.0"
+  },
+  "collective_tests": {
+    "command": "python -m pytest tests/ -q",
+    "status": "PASS_WITH_1_DB_CONFLICT",
+    "passed": 473,
+    "failed": 1,
+    "warnings": 1,
+    "duration_s": 117.29,
+    "c5_tests_latest": "195 passed in 58.57s",
+    "preprocessing_tests_latest": "9 passed in 4.68s (ftfy-6.3.1 & beautifulsoup4-4.15.0 installed)",
+    "failed_detail": "tests/test_tracking.py::test_create_application_and_pg_persistence (HTTP 409: cand_00001 x job_00001 already exists in local PostgreSQL)"
+  },
+  "hardware_aware_ai": {
+    "status": "PASS",
+    "module": "src/hardware/ (detector, profiles, runtime)",
+    "execution_mode_local": "CPU_ONLY",
+    "effective_profile_local": "BALANCED",
+    "inference_executed": true,
+    "mlflow_experiment": "TalentFlow-C5-Hardware-Performance",
+    "mlflow_run_id": "0388087e51f34205bcd89eedaf3240c1",
+    "eco_benchmark": {
+      "success_rate": 1.0,
+      "p50_s": 22.037,
+      "p95_s": 60.598,
+      "warm_p50_s": 18.052,
+      "mean_tps": 3.95,
+      "cold_load_s": 47.817
+    },
+    "balanced_benchmark": {
+      "success_rate": 1.0,
+      "p50_s": 20.875,
+      "p95_s": 36.777,
+      "warm_p50_s": 19.204,
+      "mean_tps": 3.35,
+      "cold_load_s": 14.804
+    },
+    "docker_compose_gpu_config": "PASS",
+    "gpu_real_hardware_tested": "NOT_TESTED (CPU-only local machine; mocked unit tests PASS)"
+  },
+  "documents_multimodal": {
+    "status": "PASS",
+    "endpoint": "POST /api/assistant/document/extract",
+    "formats_supported": ["pdf", "pdf_scanned", "docx", "txt", "png", "jpg", "jpeg", "webp"],
+    "rejected_legacy_formats": [".doc", ".docm"],
+    "ocr_over_2000_chars_fixed": true,
+    "token_budget_manager": "src/assistant/documents/context_manager.py"
+  },
+  "timeouts_harmonized": {
+    "fast_http_tools_s": 30,
+    "match_candidate_http_s": 120,
+    "recommend_candidates_http_s": 180,
+    "interview_llm_default_s": 300,
+    "generate_interview_http_s": 320,
+    "agent_default_s": 180,
+    "agent_interview_s": 360,
+    "eco_agent_interview_s": 420,
+    "vite_proxy_s": 450
+  },
+  "statuses": {
+    "tools_8_of_8_individual": "PASS",
+    "s4_sequential_chaining": "PASS",
+    "full_7_step_single_session_rh": "NOT_TESTED",
+    "multimodal_ocr_browser": "PASS",
+    "multimodal_audio_tts": "PASS",
+    "dev_benchmark_70_rerun": "NOT_TESTED",
+    "heldout_test_30": "NOT_TESTED",
+    "docker_compose_config": "PASS",
+    "docker_5_containers_live": "NOT_TESTED",
+    "gitignore_security_audit": "PASS"
+  },
+  "verdict": {
+    "c5_pull_request": "GO",
+    "collective_production_deployment": "GO_CONDITIONNEL"
+  }
+}

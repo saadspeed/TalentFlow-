@@ -1,4 +1,4 @@
-"""Centralized portable MLOps configuration for TalentFlow AI."""
+"""Centralized portable MLOps configuration for TalentFlow AI (Module 9)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _env_bool(name: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class MLOpsConfig:
-    """Portable configuration for MLflow tracking and C5 benchmarks."""
+    """Portable configuration for MLflow tracking, registry, monitoring, and benchmarks."""
 
     # Project
     project_name: str = "TalentFlow AI"
@@ -39,14 +39,21 @@ class MLOpsConfig:
         )
     )
 
-    # Experiments
+    # Canonical MLflow experiments across all TalentFlow AI modules
+    search_experiment: str = "TalentFlow-Search"
+    cv_experiment: str = "TalentFlow-CV-Analysis"
+    matching_experiment: str = "TalentFlow-Matching"
+    recommendation_experiment: str = "TalentFlow-Recommendation"
+    interview_experiment: str = "TalentFlow-Interview"
     llm_experiment: str = "TalentFlow-C5-LLM"
     agent_experiment: str = "TalentFlow-C5-Agent"
-    search_experiment: str = "TalentFlow-C2-Search"
-    cv_experiment: str = "TalentFlow-C3-CV-Analysis"
-    matching_experiment: str = "TalentFlow-C4-Matching"
+    audio_experiment: str = "TalentFlow-C5-Audio"
+    ocr_experiment: str = "TalentFlow-C5-OCR"
+    documents_experiment: str = "TalentFlow-C5-Documents"
+    hardware_experiment: str = "TalentFlow-C5-Hardware-Performance"
+    feedback_experiment: str = "TalentFlow-C5-User-Feedback"
 
-    # Benchmark
+    # Benchmark & MLOps paths (relative to ROOT_DIR — Windows/Linux portable)
     benchmark_version: str = "2.1"
 
     benchmark_dir: Path = ROOT_DIR / "mlops" / "benchmarks"
@@ -65,6 +72,10 @@ class MLOpsConfig:
         ROOT_DIR / "reports" / "c5" / "benchmarks" / "comparisons"
     )
     final_dir: Path = ROOT_DIR / "reports" / "c5" / "benchmarks" / "final"
+    manifests_dir: Path = ROOT_DIR / "reports" / "c5" / "manifests"
+
+    dvc_lock_path: Path = ROOT_DIR / "dvc.lock"
+    raw_dvc_path: Path = ROOT_DIR / "data" / "raw.dvc"
 
     # Reproducibility
     random_seed: int = 42
@@ -78,6 +89,28 @@ class MLOpsConfig:
     tracking_enabled: bool = field(
         default_factory=lambda: _env_bool("MLFLOW_TRACKING_ENABLED", True)
     )
+
+    def get_experiment_name(self, module: str) -> str:
+        """Resolve canonical MLflow experiment name for a TalentFlow AI module."""
+        mapping = {
+            "search": self.search_experiment,
+            "cv_analysis": self.cv_experiment,
+            "matching": self.matching_experiment,
+            "recommendation": self.recommendation_experiment,
+            "interview": self.interview_experiment,
+            "llm": self.llm_experiment,
+            "agent": self.agent_experiment,
+            "audio": self.audio_experiment,
+            "ocr": self.ocr_experiment,
+            "documents": self.documents_experiment,
+            "hardware_performance": self.hardware_experiment,
+            "feedback": self.feedback_experiment,
+        }
+        if module not in mapping:
+            raise ValueError(
+                f"Unknown module '{module}'. Supported: {sorted(mapping.keys())}"
+            )
+        return mapping[module]
 
 
 config = MLOpsConfig()
