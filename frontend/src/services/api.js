@@ -170,45 +170,127 @@ export function searchCandidatesSemantic({ query, category, limit = 20 }) {
   })
 }
 
-export function computeCandidateJobMatch({ jobId, candidateId }) {
-  return callFutureEndpoint({
-    endpoint: '/api/matching',
-    method: 'POST',
-    body: { job_id: jobId, candidate_id: candidateId },
-    expectedPayload: {
-      job_id: jobId,
-      candidate_id: candidateId,
-    },
-    expectedResponse: {
-      job_id: jobId,
-      candidate_id: candidateId,
-      score: 0.84,
-      matched_skills: ['Python', 'SQL'],
-      missing_skills: ['Kubernetes'],
-      explanation: 'Forte adéquation technique sur le socle backend.',
-    },
-  })
+export async function fetchMatchingJobProfile(jobId) {
+  return requestJson(`/api/matching/jobs/${encodeURIComponent(jobId)}`)
 }
 
-export function fetchJobRecommendations({ jobId, limit = 10 }) {
-  return callFutureEndpoint({
-    endpoint: `/api/recommendations/${encodeURIComponent(jobId)}?limit=${limit}`,
-    method: 'GET',
-    expectedPayload: { path_param: 'job_id', query_param: 'limit=10' },
-    expectedResponse: {
-      job_id: jobId,
-      recommendations: [
+export async function fetchMatchingCandidateProfile(candidateId) {
+  return requestJson(`/api/matching/candidates/${encodeURIComponent(candidateId)}`)
+}
+
+export async function computeCandidateJobMatch({ jobId, candidateId, job, candidate, config }) {
+  try {
+    let resolvedJob = job
+    let resolvedCandidate = candidate
+    if (!resolvedJob || !resolvedCandidate) {
+      const [fetchedJob, fetchedCandidate] = await Promise.all([
+        resolvedJob ? Promise.resolve(resolvedJob) : fetchMatchingJobProfile(jobId),
+        resolvedCandidate
+          ? Promise.resolve(resolvedCandidate)
+          : fetchMatchingCandidateProfile(candidateId),
+      ])
+      resolvedJob = fetchedJob
+      resolvedCandidate = fetchedCandidate
+    }
+
+    const body = {
+      candidate: resolvedCandidate,
+      job: resolvedJob,
+      ...(config ? { config } : {}),
+    }
+
+    return await requestJson('/api/matching/compare', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  } catch (err) {
+    if (err.status === 501 || err.status === 503 || !err.status) {
+      throw new ApiNotReadyError(
+        'Le service backend (POST /api/matching/compare) n’est pas disponible.',
         {
-          rank: 1,
-          candidate_id: 'cand_00084',
-          category: 'INFORMATION_TECHNOLOGY',
-          score: 0.91,
-          matched_skills: ['Python', 'PostgreSQL', 'Docker'],
-          justification: 'Profil aligné avec les compétences essentielles du poste.',
-        },
-      ],
-    },
+          endpoint: '/api/matching/compare',
+          method: 'POST',
+          expectedPayload: { candidate: '{ CandidateProfile }', job: '{ JobOfferProfile }' },
+          expectedResponse: {
+            candidate_id: candidateId,
+            job_id: jobId,
+            final_score: 74.2,
+            semantic_cosine_raw: 0.81,
+            semantic_score: 81.0,
+            skills_score: 75.0,
+            experience_score: 100.0,
+            mandatory_requirements_score: 100.0,
+            matched_skills: [{ job_skill: 'Python', candidate_skill: 'Python', match_type: 'exact', credit: 1 }],
+            missing_skills: [],
+            to_verify_skills: ['Kubernetes'],
+            explanation: 'Overall provisional score: 74.20/100...',
+          },
+          status: err.status || 0,
+        }
+      )
+    }
+    throw err
+  }
+}
+
+export async function fetchJobRecommendations({
+  jobId,
+  topK,
+  limit = 10,
+  offset = 0,
+  source = 'real',
+  minScore,
+  excludeHardRejected = false,
+}) {
+  const effectiveTopK = Math.min(Math.max(1, Number(topK ?? limit ?? 10)), 200)
+  const params = new URLSearchParams({
+    top_k: String(effectiveTopK),
+    offset: String(Math.max(0, Number(offset || 0))),
+    source,
   })
+  if (typeof minScore === 'number' && !Number.isNaN(minScore)) {
+    params.set('min_score', String(minScore))
+  }
+  if (excludeHardRejected) {
+    params.set('exclude_hard_rejected', 'true')
+  }
+
+  try {
+    return await requestJson(`/api/recommendations/${encodeURIComponent(jobId)}?${params.toString()}`)
+  } catch (err) {
+    if (err.status === 501 || err.status === 503 || !err.status) {
+      throw new ApiNotReadyError(
+        `Le service backend (GET /api/recommendations/${jobId}?top_k=${effectiveTopK}) n’est pas disponible.`,
+        {
+          endpoint: `/api/recommendations/${encodeURIComponent(jobId)}?top_k=${effectiveTopK}`,
+          method: 'GET',
+          expectedPayload: { path_param: 'job_id', query_param: `top_k=${effectiveTopK}` },
+          expectedResponse: {
+            job_id: jobId,
+            recommendations: [
+              {
+                rank: 1,
+                candidate_id: 'cand_00084',
+                category: 'INFORMATION_TECHNOLOGY',
+                final_score: 74.2,
+                years_experience: 4.3,
+                experience_is_estimated: true,
+                internships_count: 1,
+                match: {
+                  matched_skills: [],
+                  missing_skills: [],
+                  to_verify_skills: [],
+                  explanation: '...',
+                },
+              },
+            ],
+          },
+          status: err.status || 0,
+        }
+      )
+    }
+    throw err
+  }
 }
 
 export function generateInterviewGuide({
