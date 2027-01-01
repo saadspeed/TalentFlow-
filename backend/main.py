@@ -7,6 +7,8 @@ from psycopg import OperationalError
 
 from backend.database import get_connection
 from backend.routers.assistant import router as assistant_router
+from backend.routers.cv_analysis import router as cv_analysis_router
+from backend.routers.search import router as search_router
 
 app = FastAPI(
     title="TalentFlow AI API",
@@ -32,6 +34,8 @@ app.add_middleware(
 )
 
 app.include_router(assistant_router)
+app.include_router(search_router)
+app.include_router(cv_analysis_router)
 
 
 @app.get("/")

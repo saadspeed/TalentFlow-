@@ -478,6 +478,16 @@ async def transcribe_assistant_audio(
     return result
 
 
+_ALLOWED_IMAGE_MIME_TYPES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "application/octet-stream",
+    "",
+}
+
+
 @router.post("/image/extract", response_model=OCRExtractionResult)
 async def extract_assistant_image_text(
     file: UploadFile = File(...),
@@ -485,7 +495,14 @@ async def extract_assistant_image_text(
     ocr: LocalImageOCR = Depends(get_image_ocr),
     tracker: TrackingManager = Depends(get_tracker),
 ) -> OCRExtractionResult:
-    """Extract text locally from a PNG/JPEG image for recruiter confirmation."""
+    """Extract text locally from a PNG/JPEG/WEBP image for recruiter confirmation."""
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in _ALLOWED_IMAGE_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported image MIME type '{content_type}'. Allowed: PNG, JPEG, WEBP.",
+        )
+
     raw_bytes = await file.read(ocr.config.max_file_bytes + 1)
     if len(raw_bytes) > ocr.config.max_file_bytes:
         raise HTTPException(

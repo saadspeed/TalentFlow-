@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import json
+import re
 from time import perf_counter
 from typing import Any
 
@@ -20,7 +21,7 @@ from langgraph.graph import END, StateGraph
 from mlops.tracking import TrackingManager, get_tracking_manager
 from src.assistant.adapters.registry import AdapterRegistry, create_default_registry
 from src.assistant.config import AssistantConfig, config as default_config
-from src.assistant.entities import resolve_entities
+from src.assistant.entities import CANDIDATE_ID_RE, resolve_entities
 from src.assistant.guardrails import (
     authorize_tool_call,
     detect_language,
@@ -29,6 +30,7 @@ from src.assistant.guardrails import (
 )
 from src.assistant.llm import LLMManager, get_llm_manager
 from src.assistant.prompts import build_agent_system_prompt
+from src.assistant.response_formatter import format_structured_response
 from src.assistant.state import AgentResponse, AgentState, create_initial_state
 from src.assistant.tool_contracts import get_tool_schemas, validate_tool_arguments
 
@@ -67,6 +69,28 @@ def _dedupe_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
 
 _SIMPLE_GREETINGS_FR = {"bonjour", "salut", "bonsoir", "coucou", "merci", "merci beaucoup"}
 _SIMPLE_GREETINGS_EN = {"hello", "hi", "hey", "good morning", "good afternoon", "thanks", "thank you"}
+
+_SEARCH_VERB_RE = re.compile(
+    r"\b(trouve\w*|cherche\w*|recherche\w*|find|search)\b", re.IGNORECASE
+)
+_ANALYZE_VERB_RE = re.compile(
+    r"\b(analy[sz]\w*|cv|resume|profil\w*|profile)\b", re.IGNORECASE
+)
+_FIRST_CANDIDATE_REF_RE = re.compile(
+    r"\b(premier\w*|premi[èe]re\w*|1er|1[èe]re|first|top|meilleur\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_search_then_analyze_first(text: str) -> bool:
+    """Detect user requests chaining candidate search -> analyze first result."""
+    if not text:
+        return False
+    return bool(
+        _SEARCH_VERB_RE.search(text)
+        and _ANALYZE_VERB_RE.search(text)
+        and _FIRST_CANDIDATE_REF_RE.search(text)
+    )
 
 
 def _match_simple_greeting(text: str) -> str | None:
@@ -166,9 +190,12 @@ class TalentFlowAgent:
             updates["final_response"] = resolution.clarification_message or ""
             return updates
 
+        messages = state.get("messages", [])
+        latest_text = str(getattr(messages[-1], "content", "") or "") if messages else ""
+        if _is_search_then_analyze_first(latest_text) and not resolution.active_candidate_id:
+            updates["pending_chained_action"] = "analyze_first_search_candidate"
+
         if self.fast_path_greetings:
-            messages = state.get("messages", [])
-            latest_text = str(getattr(messages[-1], "content", "") or "") if messages else ""
             greeting_reply = _match_simple_greeting(latest_text)
             if greeting_reply:
                 updates["status"] = "completed"
@@ -280,8 +307,49 @@ class TalentFlowAgent:
         messages = list(state.get("messages", []))
         current_count = int(state.get("tool_calls_count", 0))
         val_errors = int(state.get("validation_error_count", 0))
+        pending_chained_action = state.get("pending_chained_action")
         validated: list[dict[str, Any]] = []
         limit_reached = False
+
+        # Deterministic S4 guard: forbid simultaneous search_candidates + analyze_cv
+        # when analyze_cv depends on the search output or uses an unverified/invented ID.
+        pending_names = {str(c.get("name", "")) for c in pending}
+        if "search_candidates" in pending_names and "analyze_cv" in pending_names:
+            known_candidates = set(state.get("candidate_mentions") or [])
+            if state.get("active_candidate_id"):
+                known_candidates.add(str(state["active_candidate_id"]))
+            for src in state.get("sources") or []:
+                if isinstance(src, dict) and src.get("type") == "candidate" and src.get("id"):
+                    known_candidates.add(str(src["id"]))
+
+            filtered_pending: list[dict[str, Any]] = []
+            deferred_any = False
+            for call in pending:
+                cname = str(call.get("name", ""))
+                cargs = call.get("args") if isinstance(call.get("args"), dict) else {}
+                if cname == "analyze_cv":
+                    cid = str(cargs.get("candidate_id") or "").strip()
+                    if (
+                        pending_chained_action == "analyze_first_search_candidate"
+                        or not cid
+                        or cid not in known_candidates
+                    ):
+                        deferred_any = True
+                        pending_chained_action = "analyze_first_search_candidate"
+                        continue
+                filtered_pending.append(call)
+
+            if deferred_any:
+                pending = filtered_pending
+                # Keep the last AIMessage tool_calls aligned with what will actually execute
+                # so no orphaned tool_call_id remains in the conversation history.
+                if messages and isinstance(messages[-1], AIMessage):
+                    last_ai = messages[-1]
+                    messages[-1] = AIMessage(
+                        content=last_ai.content,
+                        tool_calls=list(filtered_pending),
+                        id=getattr(last_ai, "id", None),
+                    )
 
         for idx, call in enumerate(pending):
             name = str(call.get("name", ""))
@@ -347,6 +415,7 @@ class TalentFlowAgent:
             "messages": messages,
             "pending_tool_calls": [],
             "validated_tool_calls": validated,
+            "pending_chained_action": pending_chained_action,
             "validation_error_count": val_errors,
         }
         if limit_reached and not validated:
@@ -370,13 +439,21 @@ class TalentFlowAgent:
         t_tools = perf_counter()
         batch_statuses: list[str] = []
         batch_messages: list[str] = []
+        active_candidate_id = state.get("active_candidate_id")
+        active_job_id = state.get("active_job_id")
+        timing = dict(state.get("timing_breakdown") or {})
 
         for call in validated:
             name = call["name"]
             args = call["arguments"]
             call_id = call["id"]
 
+            t_one = perf_counter()
             result = self.adapters.execute(name, args)
+            one_elapsed = round(perf_counter() - t_one, 3)
+            timing[f"tool_{name}_seconds"] = round(
+                timing.get(f"tool_{name}_seconds", 0.0) + one_elapsed, 3
+            )
             result_dict = result.model_dump()
 
             tool_calls_count += 1
@@ -390,6 +467,25 @@ class TalentFlowAgent:
             if result.sources:
                 sources.extend(result.sources)
 
+            # Track active entities resolved via successful tool execution for multi-turn memory
+            if result.status in {"ok", "success"}:
+                if name in {"analyze_cv", "match_candidate", "generate_interview"}:
+                    cid = args.get("candidate_id") or (
+                        result.data.get("candidate_id") if isinstance(result.data, dict) else None
+                    )
+                    if cid:
+                        active_candidate_id = str(cid)
+                elif name == "search_candidates" and isinstance(result.data, dict):
+                    res_list = result.data.get("results") or []
+                    if len(res_list) == 1 and isinstance(res_list[0], dict) and res_list[0].get("candidate_id"):
+                        active_candidate_id = str(res_list[0]["candidate_id"])
+                if name in {"get_job", "match_candidate", "recommend_candidates", "generate_interview", "get_recruitment_status"}:
+                    jid = args.get("job_id") or (
+                        result.data.get("job_id") if isinstance(result.data, dict) else None
+                    )
+                    if jid:
+                        active_job_id = str(jid)
+
             sanitized_payload = sanitize_tool_output_for_llm(result_dict)
             messages.append(
                 ToolMessage(
@@ -398,7 +494,6 @@ class TalentFlowAgent:
                 )
             )
         tool_elapsed = round(perf_counter() - t_tools, 3)
-        timing = dict(state.get("timing_breakdown") or {})
         timing["tool_execution_seconds"] = round(
             timing.get("tool_execution_seconds", 0.0) + tool_elapsed, 3
         )
@@ -411,8 +506,62 @@ class TalentFlowAgent:
             "tool_results": tool_results,
             "sources": _dedupe_sources(sources),
             "unavailable_tool_count": unavailable_count,
+            "active_candidate_id": active_candidate_id,
+            "active_job_id": active_job_id,
             "timing_breakdown": timing,
         }
+
+        # Deterministic S4 step 2: after search_candidates completes, extract the real
+        # first candidate_id and enqueue analyze_cv strictly sequentially.
+        if (
+            state.get("pending_chained_action") == "analyze_first_search_candidate"
+            and any(call["name"] == "search_candidates" for call in validated)
+        ):
+            updates["pending_chained_action"] = None
+            search_res = next(
+                (r for r in reversed(tool_results) if r.get("tool_name") == "search_candidates"),
+                None,
+            )
+            if search_res and search_res.get("status") in {"ok", "success"}:
+                search_data = search_res.get("data")
+                rows = (
+                    search_data.get("results")
+                    if isinstance(search_data, dict) and isinstance(search_data.get("results"), list)
+                    else []
+                )
+                if rows:
+                    raw_first_id = (
+                        rows[0].get("candidate_id") if isinstance(rows[0], dict) else None
+                    )
+                    first_id = str(raw_first_id).strip() if raw_first_id is not None else ""
+                    if not first_id or not CANDIDATE_ID_RE.fullmatch(first_id):
+                        lang = state.get("user_language", "fr")
+                        clarification = (
+                            "The search returned a candidate without a valid candidate_id. "
+                            "Could you please specify which candidate_id you would like to analyze?"
+                            if lang == "en"
+                            else (
+                                "Le premier résultat de recherche ne contient pas d'identifiant "
+                                "candidat valide (format cand_XXXXX). Pouvez-vous préciser "
+                                "l'identifiant du candidat à analyser ?"
+                            )
+                        )
+                        updates["status"] = "clarification_needed"
+                        updates["clarification_needed"] = True
+                        updates["clarification_message"] = clarification
+                        updates["final_response"] = clarification
+                        return updates
+
+                    if tool_calls_count < self.config.max_tool_calls:
+                        chained_call = {
+                            "id": f"chained_analyze_{tool_calls_count + 1}",
+                            "name": "analyze_cv",
+                            "args": {"candidate_id": first_id},
+                        }
+                        messages.append(AIMessage(content="", tool_calls=[chained_call]))
+                        updates["messages"] = messages
+                        updates["pending_tool_calls"] = [chained_call]
+                        return updates
 
         # Deterministic factual fast-path for single-tool read-only job queries
         if (
@@ -524,15 +673,27 @@ class TalentFlowAgent:
 
     def _final_response_node(self, state: AgentState) -> dict[str, Any]:
         reply = (state.get("final_response") or "").strip()
+        status = state.get("status", "completed")
+        lang = state.get("user_language", "fr")
+
+        if status == "completed" and not state.get("blocked") and not state.get("clarification_needed"):
+            formatted = format_structured_response(
+                tool_results=list(state.get("tool_results") or []),
+                llm_reply=reply,
+                user_language=lang,
+            )
+            if formatted:
+                reply = formatted
+
         if not reply:
             reply = (
                 "No response could be generated."
-                if state.get("user_language") == "en"
+                if lang == "en"
                 else "Aucune réponse n'a pu être générée."
             )
         return {
             "final_response": reply,
-            "status": state.get("status", "completed"),
+            "status": status,
         }
 
     # ------------------------------------------------------------------
@@ -571,6 +732,8 @@ class TalentFlowAgent:
     def _route_after_execution(state: AgentState) -> str:
         if state.get("final_response"):
             return "final_response"
+        if state.get("pending_tool_calls"):
+            return "tool_validation"
         return "llm"
 
     def _build_graph(self):
@@ -622,6 +785,7 @@ class TalentFlowAgent:
             "tool_execution",
             self._route_after_execution,
             {
+                "tool_validation": "tool_validation",
                 "llm": "llm",
                 "final_response": "final_response",
             },
@@ -689,32 +853,41 @@ class TalentFlowAgent:
             executor.shutdown(wait=not timed_out, cancel_futures=True)
         latency = round(perf_counter() - start, 3)
 
+        timing_out = dict(final_state.get("timing_breakdown") or {})
+        timing_out["total_agent_seconds"] = latency
+
         mlflow_run_id: str | None = None
         if self.track_mlflow:
+            agent_metrics: dict[str, float | int] = {
+                "agent_latency_seconds": latency,
+                "agent_tool_calls_count": int(final_state.get("tool_calls_count", 0)),
+                "agent_error_count": 1 if final_state.get("error_type") else 0,
+                "agent_unavailable_tool_count": int(
+                    final_state.get("unavailable_tool_count", 0)
+                ),
+                "agent_validation_error_count": int(
+                    final_state.get("validation_error_count", 0)
+                ),
+                "agent_blocked_count": 1 if final_state.get("blocked") else 0,
+                "agent_inference_count": int(final_state.get("inference_count", 0)),
+                "input_tokens": int(final_state.get("input_tokens", 0)),
+                "output_tokens": int(final_state.get("output_tokens", 0)),
+            }
+            if "tool_search_candidates_seconds" in timing_out:
+                agent_metrics["search_latency_seconds"] = float(
+                    timing_out["tool_search_candidates_seconds"]
+                )
+            if "tool_analyze_cv_seconds" in timing_out:
+                agent_metrics["cv_analysis_latency_seconds"] = float(
+                    timing_out["tool_analyze_cv_seconds"]
+                )
             status = self.tracker.log_agent_run(
-                metrics={
-                    "agent_latency_seconds": latency,
-                    "agent_tool_calls_count": int(final_state.get("tool_calls_count", 0)),
-                    "agent_error_count": 1 if final_state.get("error_type") else 0,
-                    "agent_unavailable_tool_count": int(
-                        final_state.get("unavailable_tool_count", 0)
-                    ),
-                    "agent_validation_error_count": int(
-                        final_state.get("validation_error_count", 0)
-                    ),
-                    "agent_blocked_count": 1 if final_state.get("blocked") else 0,
-                    "agent_inference_count": int(final_state.get("inference_count", 0)),
-                    "input_tokens": int(final_state.get("input_tokens", 0)),
-                    "output_tokens": int(final_state.get("output_tokens", 0)),
-                },
+                metrics=agent_metrics,
                 model_name=self.llm_manager.model_name,
                 model_config=self.config,
                 status_label=str(final_state.get("status", "completed")),
             )
             mlflow_run_id = status.get("run_id")
-
-        timing_out = dict(final_state.get("timing_breakdown") or {})
-        timing_out["total_agent_seconds"] = latency
 
         return AgentResponse(
             conversation_id=str(final_state["conversation_id"]),

@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from src.assistant.guardrails import _UNTRUSTED_INJECTION_LINES
 
 
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 class ImageValidationError(ValueError):
@@ -77,7 +77,7 @@ class OCRExtractionResult(BaseModel):
 
 
 def detect_image_format(data: bytes, filename: str) -> str:
-    """Validate extension and binary magic header (PNG or JPEG)."""
+    """Validate extension and binary magic header (PNG, JPEG, or WEBP)."""
     if not data:
         raise ImageValidationError("Image file is empty.")
 
@@ -89,11 +89,14 @@ def detect_image_format(data: bytes, filename: str) -> str:
 
     is_png = data[:8] == b"\x89PNG\r\n\x1a\n"
     is_jpeg = data[:3] == b"\xff\xd8\xff"
+    is_webp = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
     if ext == ".png" and not is_png:
         raise ImageValidationError("Binary header does not match PNG signature.")
     if ext in {".jpg", ".jpeg"} and not is_jpeg:
         raise ImageValidationError("Binary header does not match JPEG signature.")
+    if ext == ".webp" and not is_webp:
+        raise ImageValidationError("Binary header does not match WEBP signature.")
     return ext
 
 

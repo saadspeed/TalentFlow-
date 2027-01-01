@@ -34,6 +34,7 @@ class AgentState(TypedDict, total=False):
     # Tool-calling pipeline
     pending_tool_calls: list[dict[str, Any]]
     validated_tool_calls: list[dict[str, Any]]
+    pending_chained_action: str | None
     tool_calls_count: int
     tool_calls_used: list[str]
     tool_results: list[dict[str, Any]]
@@ -104,6 +105,7 @@ def create_initial_state(
         job_mentions=[active_job_id] if active_job_id else [],
         pending_tool_calls=[],
         validated_tool_calls=[],
+        pending_chained_action=None,
         tool_calls_count=0,
         tool_calls_used=[],
         tool_results=[],

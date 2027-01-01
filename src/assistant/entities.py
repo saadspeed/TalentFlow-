@@ -24,8 +24,19 @@ _CANDIDATE_ANAPHORA_RE = re.compile(
     r"\b("
     r"son\s+cv|sa\s+candidature|ce\s+candidat|cet\s+candidat|cette\s+candidate|"
     r"le\s+candidat|la\s+candidate|ce\s+profil|lui|elle|"
+    r"ses\s+comp[ée]tences|son\s+exp[ée]rience|ses\s+dipl[ôo]mes|"
     r"his\s+resume|her\s+resume|his\s+cv|her\s+cv|their\s+cv|their\s+resume|"
+    r"his\s+skills|her\s+skills|their\s+skills|"
     r"this\s+candidate|that\s+candidate|the\s+candidate|this\s+profile|him|her"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_SEARCH_INTENT_RE = re.compile(
+    r"\b("
+    r"trouve\w*|cherche\w*|recherche\w*|liste\w*|find|search|list|"
+    r"premier\s+candidat|premi[èe]re\s+candidate|first\s+candidate|"
+    r"meilleur\w*\s+candidat|top\s+candidate"
     r")\b",
     re.IGNORECASE,
 )
@@ -110,12 +121,26 @@ def resolve_entities(
     latest_jobs = _unique_ordered(JOB_ID_RE.findall(latest_text))
     lang = detect_language(latest_text)
 
+    valid_prior_candidate = (
+        prior_candidate_id
+        if (prior_candidate_id and CANDIDATE_ID_RE.fullmatch(prior_candidate_id))
+        else None
+    )
+    valid_prior_job = (
+        prior_job_id
+        if (prior_job_id and JOB_ID_RE.fullmatch(prior_job_id))
+        else None
+    )
+
     # Active candidate: explicit mention in latest message wins if single;
-    # otherwise single unambiguous mention in history.
+    # otherwise explicit session prior_candidate_id; otherwise single unambiguous
+    # mention in history.
     if len(latest_candidates) == 1:
         active_candidate = latest_candidates[0]
     elif len(latest_candidates) > 1:
         active_candidate = None
+    elif valid_prior_candidate:
+        active_candidate = valid_prior_candidate
     elif len(unique_candidates) == 1:
         active_candidate = unique_candidates[0]
     else:
@@ -125,14 +150,44 @@ def resolve_entities(
         active_job = latest_jobs[0]
     elif len(latest_jobs) > 1:
         active_job = None
+    elif valid_prior_job:
+        active_job = valid_prior_job
     elif len(unique_jobs) == 1:
         active_job = unique_jobs[0]
     else:
         active_job = None
 
-    # Detect ambiguous singular reference when multiple candidates exist in history
+    # Fix J05: missing candidate reference when no candidate exists in message or history
+    # (do not block multi-tool search+analyze requests such as "Trouve 3 profils puis analyse le premier").
     if (
         not latest_candidates
+        and len(unique_candidates) == 0
+        and (_CANDIDATE_ANAPHORA_RE.search(latest_text) or _CANDIDATE_ACTION_RE.search(latest_text))
+        and not _SEARCH_INTENT_RE.search(latest_text)
+    ):
+        clarification = (
+            "No candidate has been identified in this conversation yet. "
+            "Could you please specify the exact candidate_id (for example cand_00001)?"
+            if lang == "en"
+            else (
+                "Aucun candidat n'est encore identifié dans cette conversation. "
+                "Pouvez-vous préciser l'identifiant exact du candidat concerné (par exemple cand_00001) ?"
+            )
+        )
+        return EntityResolutionResult(
+            active_candidate_id=None,
+            active_job_id=active_job,
+            candidate_mentions=[],
+            job_mentions=unique_jobs,
+            clarification_needed=True,
+            clarification_message=clarification,
+        )
+
+    # Detect ambiguous singular reference when multiple candidates exist in history
+    # and no single active candidate was explicitly focused in session state.
+    if (
+        not latest_candidates
+        and not valid_prior_candidate
         and len(unique_candidates) > 1
         and (_CANDIDATE_ANAPHORA_RE.search(latest_text) or _CANDIDATE_ACTION_RE.search(latest_text))
     ):

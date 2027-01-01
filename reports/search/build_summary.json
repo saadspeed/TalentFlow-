@@ -1,0 +1,38 @@
+{
+  "status": "success",
+  "model_name": "intfloat/multilingual-e5-base",
+  "dimension": 768,
+  "device": "cpu",
+  "num_candidates": 2647,
+  "num_vectors": 2647,
+  "multi_chunk_candidates": 0,
+  "token_length_stats": {
+    "count": 2647,
+    "min": 22,
+    "median": 1156.0,
+    "mean": 1219.4600830078125,
+    "p95": 2153.800048828125,
+    "max": 7970,
+    "over_512": 2389,
+    "pct_over_512": 90.25311673592746
+  },
+  "timings_s": {
+    "chunking": 0.193,
+    "embedding": 2604.163,
+    "faiss_build": 0.0254,
+    "total": 2692.016
+  },
+  "artifact_sizes_bytes": {
+    "faiss.index": 8131629,
+    "embeddings.npy": 8131712,
+    "mapping.json": 453225,
+    "metadata.json": 854,
+    "total_bytes": 16717420
+  },
+  "artifacts": {
+    "index": "C:\\D-AYMANE\\5IASD\\PFA\\TalentFlow-AI\\models\\search\\faiss.index",
+    "embeddings": "C:\\D-AYMANE\\5IASD\\PFA\\TalentFlow-AI\\models\\search\\embeddings.npy",
+    "mapping": "C:\\D-AYMANE\\5IASD\\PFA\\TalentFlow-AI\\models\\search\\mapping.json",
+    "metadata": "C:\\D-AYMANE\\5IASD\\PFA\\TalentFlow-AI\\models\\search\\metadata.json"
+  }
+}

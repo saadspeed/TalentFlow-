@@ -97,7 +97,10 @@ def test_postgres_error_returns_unavailable():
 
 
 def test_default_registry_marks_undelivered_modules_unavailable():
-    registry = create_default_registry(connection_factory=_fake_connection_factory())
+    registry = create_default_registry(
+        connection_factory=_fake_connection_factory(),
+        internal_api_url="",
+    )
     statuses = registry.list_statuses()
     assert set(statuses.keys()) == set(TOOL_REGISTRY.keys())
     assert statuses["get_job"] == "connected"

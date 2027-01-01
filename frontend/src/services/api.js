@@ -248,6 +248,55 @@ export async function fetchAssistantHealth() {
   return requestJson('/api/assistant/health')
 }
 
+export async function transcribeAssistantAudio(audioBlob, filename = 'recording.webm', language = null) {
+  const form = new FormData()
+  form.append('file', audioBlob, filename)
+  if (language) {
+    form.append('language', language)
+  }
+
+  const response = await fetch('/api/assistant/audio/transcribe', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
+export async function extractAssistantImageText(imageFile) {
+  const form = new FormData()
+  form.append('file', imageFile, imageFile.name || 'document.png')
+
+  const response = await fetch('/api/assistant/image/extract', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
 export function fetchTrackingPipeline({ jobId } = {}) {
   const qs = jobId ? `?job_id=${encodeURIComponent(jobId)}` : ''
   return callFutureEndpoint({

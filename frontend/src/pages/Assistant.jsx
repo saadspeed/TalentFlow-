@@ -1,72 +1,396 @@
-import { useEffect, useState } from 'react'
-import { Bot, RotateCcw, Send, Sparkles, Wrench } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  Bot,
+  FileText,
+  ImagePlus,
+  Mic,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react'
 import PageHeader from '../components/ui/PageHeader'
 import StatusBadge from '../components/ui/StatusBadge'
 import { BackendContractNotice } from '../components/ui/DataState'
+import { useDemoMode } from '../contexts/DemoModeContext'
 import {
   ApiNotReadyError,
   askHrAssistant,
+  extractAssistantImageText,
   fetchAssistantHealth,
+  transcribeAssistantAudio,
 } from '../services/api'
 
 const suggestedPrompts = [
-  'Liste les offres d’emploi disponibles.',
+  'Bonjour, présente-moi tes fonctionnalités.',
+  'Donne-moi les offres d’emploi disponibles.',
   'Donne-moi les détails de job_00001.',
-  'Analyse cand_02233.',
+  'Trouve trois développeurs Python, puis analyse le CV du premier candidat.',
 ]
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const ALLOWED_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp']
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 const WELCOME_MESSAGE = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Bonjour ! Je suis l’assistant IA centralisé de TalentFlow AI (Llama 3.1 8B + LangGraph). Posez-moi une question sur vos offres d’emploi ou vos recrutements.',
+  text: 'Bonjour ! Je suis l’assistant IA centralisé de TalentFlow AI (Llama 3.1 8B + LangGraph). Vous pouvez m’écrire, dicter une question au microphone ou joindre une image de document (OCR local).',
 }
 
 export default function Assistant() {
+  const { setDemoMode } = useDemoMode()
   const [messages, setMessages] = useState([WELCOME_MESSAGE])
   const [sessionId, setSessionId] = useState(null)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [apiNotice, setApiNotice] = useState(null)
-  const [health, setHealth] = useState(null)
+  const [health, setHealth] = useState({ status: 'checking' })
+
+  // Multimodal — Image OCR state
+  const fileInputRef = useRef(null)
+  const [selectedImage, setSelectedImage] = useState(null) // { file, previewUrl, name, sizeBytes }
+  const [extractingImage, setExtractingImage] = useState(false)
+  const [ocrResult, setOcrResult] = useState(null) // { sanitized_text, mean_confidence, latency_seconds }
+  const [ocrEditableText, setOcrEditableText] = useState('')
+
+  // Multimodal — Audio STT state
+  const mediaRecorderRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const audioChunksRef = useRef([])
+  const recordingCanceledRef = useRef(false)
+  const timerRef = useRef(null)
+  const [recording, setRecording] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [transcribing, setTranscribing] = useState(false)
+  const [mediaNotice, setMediaNotice] = useState(null) // { type: 'info' | 'error', text: string }
+
+  // Multimodal — Voice output (Browser SpeechSynthesis)
+  const [speakingMessageId, setSpeakingMessageId] = useState(null)
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
+
+  const refreshHealth = useCallback(async () => {
+    setHealth((prev) => (prev?.status === 'ready' ? prev : { status: 'checking' }))
+    try {
+      const data = await fetchAssistantHealth()
+      setHealth(data)
+      if (data?.status === 'ready') {
+        setDemoMode(false)
+      }
+    } catch {
+      setHealth({ status: 'offline' })
+    }
+  }, [setDemoMode])
 
   useEffect(() => {
-    let active = true
-    fetchAssistantHealth()
-      .then((data) => {
-        if (active) setHealth(data)
-      })
-      .catch(() => {
-        if (active) setHealth({ status: 'offline' })
-      })
+    refreshHealth()
+  }, [refreshHealth])
+
+  // Clean up object URLs, active recording, and speech synthesis on unmount
+  useEffect(() => {
     return () => {
-      active = false
+      if (timerRef.current) clearInterval(timerRef.current)
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop())
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel()
+      }
     }
   }, [])
 
+  function clearSelectedImage() {
+    if (selectedImage?.previewUrl) {
+      URL.revokeObjectURL(selectedImage.previewUrl)
+    }
+    setSelectedImage(null)
+    setOcrResult(null)
+    setOcrEditableText('')
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  async function handleImageSelected(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    setMediaNotice(null)
+    const lowerName = (file.name || '').toLowerCase()
+    const validExt = ALLOWED_IMAGE_EXTS.some((ext) => lowerName.endsWith(ext))
+    const validMime = !file.type || ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase())
+
+    if (!validExt || !validMime) {
+      setMediaNotice({
+        type: 'error',
+        text: 'Format image non supporté. Formats autorisés : PNG, JPG, JPEG, WEBP.',
+      })
+      event.target.value = ''
+      return
+    }
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      setMediaNotice({
+        type: 'error',
+        text: 'Image trop volumineuse (maximum 8 Mo).',
+      })
+      event.target.value = ''
+      return
+    }
+
+    if (selectedImage?.previewUrl) {
+      URL.revokeObjectURL(selectedImage.previewUrl)
+    }
+
+    const previewUrl = URL.createObjectURL(file)
+    setSelectedImage({
+      file,
+      previewUrl,
+      name: file.name,
+      sizeBytes: file.size,
+    })
+    setOcrResult(null)
+    setOcrEditableText('')
+    setExtractingImage(true)
+
+    try {
+      const res = await extractAssistantImageText(file)
+      setOcrResult(res)
+      const extracted = (res.sanitized_text || '').trim()
+      setOcrEditableText(extracted)
+      if (!extracted) {
+        setMediaNotice({
+          type: 'info',
+          text: 'Aucun texte détecté dans cette image par Tesseract OCR. Llama 3.1 8B étant un modèle textuel, il ne peut pas analyser visuellement une image sans texte.',
+        })
+      } else {
+        setMediaNotice({
+          type: 'info',
+          text: `Texte OCR extrait (${extracted.length} caractères, ${res.latency_seconds} s). Vous pouvez le corriger avant l’envoi.`,
+        })
+      }
+    } catch (err) {
+      setMediaNotice({
+        type: 'error',
+        text: `Extraction OCR impossible : ${err.message}`,
+      })
+    } finally {
+      setExtractingImage(false)
+    }
+  }
+
+  function stopMediaTracks() {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop())
+      mediaStreamRef.current = null
+    }
+  }
+
+  async function startRecording() {
+    if (recording || transcribing || sending) return
+    setMediaNotice(null)
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMediaNotice({
+        type: 'error',
+        text: 'Votre navigateur ne prend pas en charge l’enregistrement audio (MediaRecorder).',
+      })
+      return
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mediaStreamRef.current = stream
+      audioChunksRef.current = []
+      recordingCanceledRef.current = false
+
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : ''
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream)
+
+      mediaRecorderRef.current = recorder
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          audioChunksRef.current.push(e.data)
+        }
+      }
+
+      recorder.onstop = async () => {
+        stopMediaTracks()
+        setRecording(false)
+        setRecordingSeconds(0)
+
+        if (recordingCanceledRef.current) {
+          audioChunksRef.current = []
+          setMediaNotice({ type: 'info', text: 'Enregistrement vocal annulé.' })
+          return
+        }
+
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        })
+        audioChunksRef.current = []
+
+        if (!blob.size) {
+          setMediaNotice({ type: 'error', text: 'Enregistrement audio vide.' })
+          return
+        }
+
+        setTranscribing(true)
+        setMediaNotice({
+          type: 'info',
+          text: 'Transcription locale en cours (Faster-Whisper CPU)…',
+        })
+        try {
+          const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('wav') ? 'wav' : 'webm'
+          const res = await transcribeAssistantAudio(blob, `voice.${ext}`)
+          const text = (res.normalized_text || res.text || '').trim()
+          if (!text) {
+            setMediaNotice({
+              type: 'info',
+              text: 'Aucune parole détectée dans l’enregistrement audio.',
+            })
+          } else {
+            setInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
+            setMediaNotice({
+              type: 'info',
+              text: `Transcription prête (${res.detected_language || 'auto'}, ${res.latency_seconds} s). Vérifiez ou corrigez le texte avant de cliquer sur Envoyer.`,
+            })
+          }
+        } catch (err) {
+          setMediaNotice({
+            type: 'error',
+            text: `Erreur de transcription audio : ${err.message}`,
+          })
+        } finally {
+          setTranscribing(false)
+        }
+      }
+
+      recorder.start()
+      setRecording(true)
+      setRecordingSeconds(0)
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1)
+      }, 1000)
+    } catch (err) {
+      stopMediaTracks()
+      const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+      setMediaNotice({
+        type: 'error',
+        text: denied
+          ? 'Autorisation microphone refusée. Activez le microphone dans les paramètres du navigateur.'
+          : `Impossible d’accéder au microphone : ${err?.message || 'erreur matérielle'}.`,
+      })
+    }
+  }
+
+  function stopAndTranscribeRecording() {
+    if (mediaRecorderRef.current && recording) {
+      recordingCanceledRef.current = false
+      mediaRecorderRef.current.stop()
+    }
+  }
+
+  function cancelRecording() {
+    if (mediaRecorderRef.current && recording) {
+      recordingCanceledRef.current = true
+      mediaRecorderRef.current.stop()
+    }
+  }
+
+  function toggleSpeakMessage(message) {
+    if (!speechSupported) {
+      setMediaNotice({
+        type: 'error',
+        text: 'La synthèse vocale (SpeechSynthesis) n’est pas disponible sur ce navigateur.',
+      })
+      return
+    }
+
+    if (speakingMessageId === message.id) {
+      window.speechSynthesis.cancel()
+      setSpeakingMessageId(null)
+      return
+    }
+
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(message.text)
+    utterance.lang = 'fr-FR'
+    utterance.onend = () => setSpeakingMessageId(null)
+    utterance.onerror = () => setSpeakingMessageId(null)
+    setSpeakingMessageId(message.id)
+    window.speechSynthesis.speak(utterance)
+  }
+
   function resetConversation() {
-    if (sending) return
+    if (sending || recording || transcribing) return
+    if (speechSupported) window.speechSynthesis.cancel()
+    setSpeakingMessageId(null)
+    clearSelectedImage()
+    setMediaNotice(null)
     setMessages([WELCOME_MESSAGE])
     setSessionId(null)
     setApiNotice(null)
   }
 
-  async function sendMessage(text) {
-    const trimmed = text.trim()
-    if (!trimmed || sending) return
+  async function sendMessage(rawText) {
+    const trimmed = (rawText || '').trim()
+    const trimmedOcr = ocrEditableText.trim()
 
-    const userMsg = { id: `u_${Date.now()}`, role: 'user', text: trimmed }
+    if (sending || extractingImage || transcribing) return
+    if (!trimmed && !trimmedOcr) {
+      if (selectedImage && !trimmedOcr) {
+        setMediaNotice({
+          type: 'error',
+          text: 'Aucun texte n’a été extrait de l’image. Saisissez une question ou choisissez une image contenant du texte.',
+        })
+      }
+      return
+    }
+
+    const composedPayload = trimmedOcr
+      ? `${trimmed || 'Analyse les informations extraites de ce document :'}\n\n[Texte extrait par OCR local (${selectedImage?.name || 'image'})]\n${trimmedOcr}`
+      : trimmed
+
+    const userMsg = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text: trimmed || `Document image analysé (${selectedImage?.name || 'image'})`,
+      imageName: selectedImage?.name || null,
+      ocrSnippet: trimmedOcr ? trimmedOcr.slice(0, 180) : null,
+    }
+
     const priorHistory = messages
       .filter((m) => m.id !== 'welcome' && !m.isError)
       .map((m) => ({ role: m.role, content: m.text }))
 
     setMessages((prev) => [...prev, userMsg])
     setInput('')
+    clearSelectedImage()
+    setMediaNotice(null)
     setSending(true)
     setApiNotice(null)
 
     try {
       const res = await askHrAssistant({
-        message: trimmed,
+        message: composedPayload,
         history: priorHistory,
         sessionId,
       })
@@ -106,26 +430,46 @@ export default function Assistant() {
     }
   }
 
+  const connectedAdaptersCount = health?.adapters
+    ? Object.values(health.adapters).filter((v) => v === 'connected').length
+    : 0
+  const totalAdaptersCount = health?.adapters
+    ? Object.keys(health.adapters).length
+    : 0
+
   const healthVariant =
     health?.status === 'ready'
       ? 'sage'
-      : health?.status === 'degraded'
-        ? 'warning'
-        : 'coral'
+      : health?.status === 'checking'
+        ? 'neutral'
+        : health?.status === 'degraded'
+          ? 'warning'
+          : 'coral'
 
   const healthLabel =
     health?.status === 'ready'
-      ? `${health.model || 'llama3.1:8b'} · PostgreSQL OK`
-      : health?.status === 'degraded'
-        ? 'Assistant en mode dégradé'
-        : 'Backend assistant indisponible'
+      ? `${health.model || 'llama3.1:8b'} · PostgreSQL OK${
+          totalAdaptersCount > 0 ? ` · ${connectedAdaptersCount}/${totalAdaptersCount} outils` : ''
+        }`
+      : health?.status === 'checking'
+        ? 'Vérification du backend assistant…'
+        : health?.status === 'degraded'
+          ? 'Assistant en mode dégradé'
+          : 'Backend assistant indisponible'
+
+  const canSend =
+    !sending &&
+    !extractingImage &&
+    !transcribing &&
+    !recording &&
+    (Boolean(input.trim()) || Boolean(ocrEditableText.trim()))
 
   return (
     <div className="stack-lg">
       <PageHeader
-        eyebrow="Module 7 · Assistant IA centralisé"
+        eyebrow="Module 7 · Assistant IA centralisé (Texte · Audio · Image OCR)"
         title="Assistant RH conversationnel"
-        description="Interrogez l’agent LangGraph (Llama 3.1 8B) connecté à PostgreSQL pour consulter vos offres et préparer vos décisions de recrutement."
+        description="Interrogez l’agent LangGraph (Llama 3.1 8B) par texte, dictée vocale (Whisper local) ou document image (Tesseract OCR local)."
         actions={
           <div className="toolbar" style={{ gap: 8 }}>
             <StatusBadge variant={healthVariant}>
@@ -134,8 +478,18 @@ export default function Assistant() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={refreshHealth}
+              disabled={sending || health?.status === 'checking'}
+              title="Vérifier l'état du backend assistant"
+            >
+              <RefreshCw size={13} />
+              Actualiser
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
               onClick={resetConversation}
-              disabled={sending}
+              disabled={sending || recording || transcribing}
               title="Démarrer une nouvelle session conversationnelle"
             >
               <RotateCcw size={13} />
@@ -145,7 +499,7 @@ export default function Assistant() {
         }
       />
 
-      <div className="toolbar" style={{ gap: 8 }}>
+      <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
           Suggestions :
         </span>
@@ -155,7 +509,7 @@ export default function Assistant() {
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => sendMessage(prompt)}
-            disabled={sending}
+            disabled={sending || recording || transcribing}
           >
             <Sparkles size={13} />
             {prompt}
@@ -174,9 +528,15 @@ export default function Assistant() {
             <div key={m.id} className={`chat-bubble ${m.role}`}>
               <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
 
-              {((m.sources && m.sources.length > 0) ||
-                (m.tools && m.tools.length > 0) ||
-                typeof m.latency === 'number') && (
+              {m.imageName && (
+                <div className="toolbar" style={{ gap: 6, marginTop: 6 }}>
+                  <StatusBadge variant="neutral">
+                    <FileText size={11} /> OCR : {m.imageName}
+                  </StatusBadge>
+                </div>
+              )}
+
+              {(m.role === 'assistant' && m.id !== 'welcome') && (
                 <div className="toolbar" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {m.tools &&
                     m.tools.map((tool, i) => (
@@ -195,6 +555,29 @@ export default function Assistant() {
                       {m.latency.toFixed(2)} s
                     </span>
                   )}
+                  {speechSupported && !m.isError && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11.5 }}
+                      onClick={() => toggleSpeakMessage(m)}
+                      aria-label={
+                        speakingMessageId === m.id
+                          ? 'Arrêter la lecture vocale'
+                          : 'Écouter la réponse'
+                      }
+                    >
+                      {speakingMessageId === m.id ? (
+                        <>
+                          <VolumeX size={12} /> Arrêter
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 size={12} /> Écouter
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -206,6 +589,130 @@ export default function Assistant() {
           )}
         </div>
 
+        {/* Zone d'état multimodale au-dessus de la barre de saisie */}
+        {mediaNotice && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 14px',
+              borderTop: '1px solid var(--border)',
+              background:
+                mediaNotice.type === 'error' ? 'rgba(220, 38, 38, 0.08)' : 'rgba(15, 118, 110, 0.07)',
+              color: mediaNotice.type === 'error' ? '#b91c1c' : 'var(--text-main)',
+              fontSize: 12.5,
+            }}
+            role="status"
+          >
+            <AlertCircle size={14} />
+            <span style={{ flex: 1 }}>{mediaNotice.text}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '2px 6px' }}
+              onClick={() => setMediaNotice(null)}
+              aria-label="Fermer la notification"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
+
+        {recording && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '10px 14px',
+              borderTop: '1px solid var(--border)',
+              background: 'rgba(220, 38, 38, 0.08)',
+              fontSize: 13,
+            }}
+          >
+            <StatusBadge variant="coral">
+              <Mic size={12} /> Enregistrement en cours ({recordingSeconds} s)
+            </StatusBadge>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={stopAndTranscribeRecording}
+            >
+              <Square size={12} /> Arrêter et transcrire
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={cancelRecording}
+            >
+              <X size={12} /> Annuler
+            </button>
+          </div>
+        )}
+
+        {selectedImage && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              padding: '10px 14px',
+              borderTop: '1px solid var(--border)',
+              background: 'var(--bg-subtle, rgba(0, 0, 0, 0.02))',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <img
+                src={selectedImage.previewUrl}
+                alt={selectedImage.name}
+                style={{
+                  width: 56,
+                  height: 56,
+                  objectFit: 'cover',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedImage.name}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {(selectedImage.sizeBytes / 1024).toFixed(1)} Ko ·{' '}
+                  {extractingImage
+                    ? 'Extraction OCR en cours…'
+                    : ocrResult
+                      ? `OCR terminé (${ocrResult.latency_seconds} s)`
+                      : 'Prêt'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={clearSelectedImage}
+                disabled={extractingImage}
+                title="Supprimer l'image sélectionnée"
+                aria-label="Supprimer l'image"
+              >
+                <X size={13} /> Retirer
+              </button>
+            </div>
+
+            {ocrResult && (
+              <textarea
+                className="input"
+                rows={3}
+                value={ocrEditableText}
+                onChange={(e) => setOcrEditableText(e.target.value)}
+                placeholder="Texte extrait par OCR (modifiable avant envoi à Llama 3.1 8B)…"
+                aria-label="Texte OCR extrait modifiable"
+                style={{ fontSize: 12.5, resize: 'vertical' }}
+              />
+            )}
+          </div>
+        )}
+
         <form
           className="chat-input-bar"
           onSubmit={(e) => {
@@ -214,14 +721,52 @@ export default function Assistant() {
           }}
         >
           <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+            style={{ display: 'none' }}
+            onChange={handleImageSelected}
+            aria-label="Sélectionner une image"
+          />
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={sending || extractingImage || recording || transcribing}
+            title="Joindre une image (PNG, JPG, JPEG, WEBP — OCR local)"
+            aria-label="Joindre une image"
+          >
+            <ImagePlus size={16} />
+          </button>
+
+          <button
+            type="button"
+            className={recording ? 'btn btn-primary' : 'btn btn-secondary'}
+            onClick={recording ? stopAndTranscribeRecording : startRecording}
+            disabled={sending || extractingImage || transcribing}
+            title={recording ? 'Arrêter et transcrire' : 'Dicter un message au microphone'}
+            aria-label={recording ? 'Arrêter l’enregistrement' : 'Enregistrement vocal'}
+          >
+            {recording ? <Square size={16} /> : <Mic size={16} />}
+          </button>
+
+          <input
             type="text"
             className="input"
-            placeholder="Posez votre question RH…"
+            placeholder={
+              transcribing
+                ? 'Transcription vocale en cours…'
+                : extractingImage
+                  ? 'Extraction OCR de l’image…'
+                  : 'Posez votre question RH (texte, voix ou image)…'
+            }
             value={input}
             onChange={(e) => setInput(e.target.value)}
             aria-label="Message pour l'assistant IA"
           />
-          <button type="submit" className="btn btn-primary" disabled={sending || !input.trim()}>
+
+          <button type="submit" className="btn btn-primary" disabled={!canSend}>
             <Send size={15} />
             Envoyer
           </button>

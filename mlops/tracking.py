@@ -163,6 +163,8 @@ class TrackingManager:
         "agent_timeout_count",
         "agent_service_failure_count",
         "agent_memory_used",
+        "search_latency_seconds",
+        "cv_analysis_latency_seconds",
         # Phase 10 & 11 Multimodal Audio & OCR metrics
         "audio_wer",
         "audio_cer",

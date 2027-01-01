@@ -134,7 +134,31 @@ class HttpToolAdapter(ToolAdapter):
                 message=f"Accès non autorisé au service '{self.tool_name}'.",
                 error_code=f"HTTP_{resp.status_code}",
             )
-        if resp.status_code in (404, 405, 501, 503):
+        if resp.status_code == 404:
+            detail_text = ""
+            try:
+                err_payload = resp.json()
+                if isinstance(err_payload, dict):
+                    detail_text = str(err_payload.get("detail") or "").strip()
+            except ValueError:
+                detail_text = ""
+
+            # Distinguish a missing business entity (e.g. "Candidate not found")
+            # from an unmounted FastAPI route ("Not Found").
+            if detail_text and detail_text.lower() != "not found":
+                return ToolResult(
+                    tool_name=self.tool_name,
+                    status="not_found",
+                    message=detail_text,
+                    error_code="ENTITY_NOT_FOUND",
+                )
+            return ToolResult(
+                tool_name=self.tool_name,
+                status="unavailable",
+                message=f"Le service '{self.tool_name}' n'est pas encore déployé ou est indisponible (HTTP 404).",
+                error_code="HTTP_404",
+            )
+        if resp.status_code in (405, 501, 503):
             return ToolResult(
                 tool_name=self.tool_name,
                 status="unavailable",
@@ -189,7 +213,7 @@ class HttpToolAdapter(ToolAdapter):
 
 def build_teammate_http_adapters(
     base_url: str,
-    timeout: float = 15.0,
+    timeout: float = 30.0,
     http_client: Any | None = None,
 ) -> dict[str, HttpToolAdapter]:
     """Build HTTP adapters translating C5 canonical args to `frontend/API_CONTRACTS.md`."""
@@ -201,11 +225,11 @@ def build_teammate_http_adapters(
             path_builder=lambda _a: "/api/search",
             body_builder=lambda a: {
                 "query": a["query"],
-                "category": a.get("filters", {}).get("category"),
-                "skills": a.get("filters", {}).get("skills"),
-                "min_years_experience": a.get("filters", {}).get("min_years_experience"),
-                "education": a.get("filters", {}).get("education"),
-                "job_title": a.get("filters", {}).get("job_title"),
+                "category": (a.get("filters") or {}).get("category"),
+                "skills": (a.get("filters") or {}).get("skills"),
+                "min_years_experience": (a.get("filters") or {}).get("min_years_experience"),
+                "education": (a.get("filters") or {}).get("education"),
+                "job_title": (a.get("filters") or {}).get("job_title"),
                 "limit": a["top_k"],
             },
             source_extractor=lambda d: [
