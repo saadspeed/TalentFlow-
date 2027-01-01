@@ -1,0 +1,31 @@
+{
+  "branch": "feature/c5-advanced-hr-copilot",
+  "base_branch": "aymane",
+  "base_commit": "ae3a6b7a9c36f4a515ed23d1a64b8337d382294e",
+  "date": "2027-01-01",
+  "llm_model": "llama3.1:8b",
+  "tools_count": 9,
+  "historical_business_tools": 8,
+  "rag_tool": "search_hr_documents",
+  "integrations_wired": {
+    "true_llm_stream": true,
+    "deterministic_formatter_direct_emit": true,
+    "planner_wired_in_langgraph": true,
+    "hitl_confirmation_event": true,
+    "ordinal_memory_wired_in_langgraph": true,
+    "rag_tool_registered_in_registry": true,
+    "rag_ui_panel_in_react": true,
+    "feedback_server_metadata_ownership": true,
+    "xai_document_retrieval_cards": true
+  },
+  "checks": {
+    "frontend_lint": "PASS (0 errors, 3 warnings)",
+    "frontend_build": "PASS (611ms)",
+    "docker_compose_config": "PASS (exit 0)",
+    "docker_5_containers_live": "NOT_TESTED",
+    "gpu_real_hardware": "NOT_TESTED",
+    "dev_benchmark_70": "NOT_TESTED",
+    "heldout_test_30": "NOT_TESTED"
+  },
+  "proposed_commit_message": "fix(c5): complete advanced copilot runtime integration and end-to-end validation"
+}

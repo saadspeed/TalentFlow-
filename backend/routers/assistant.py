@@ -31,6 +31,10 @@ from src.assistant.audio import (
     LocalAudioTranscriber,
     TranscriptionResult,
 )
+from src.assistant.adapters.rag_adapter import (
+    reset_active_rag_user_id,
+    set_active_rag_user_id,
+)
 from src.assistant.config import config as assistant_config
 from src.assistant.feedback import FeedbackCategory, FeedbackStore, FeedbackSummary
 from src.assistant.rag import HRDocumentMeta, HRDocumentRAGStore, RAGSearchResult
@@ -326,6 +330,7 @@ def assistant_chat(
             detail="Assistant inference queue is busy. Please retry shortly.",
         )
 
+    rag_tok = set_active_rag_user_id(recruiter.user_id)
     try:
         agent_res = agent.invoke(
             message=payload.message,
@@ -336,6 +341,7 @@ def assistant_chat(
             document_context=payload.document_context,
         )
     finally:
+        reset_active_rag_user_id(rag_tok)
         _inference_semaphore.release()
 
     # 3. Persist completed turn safely
@@ -461,6 +467,7 @@ async def assistant_chat_stream(
 
     def _worker() -> None:
         final_agent_res = None
+        rag_tok = set_active_rag_user_id(recruiter.user_id)
         try:
             for ev, maybe_resp in agent.invoke_stream(
                 message=payload.message,
@@ -522,6 +529,7 @@ async def assistant_chat_stream(
                     status_label=final_agent_res.status,
                 )
 
+            reset_active_rag_user_id(rag_tok)
             _inference_semaphore.release()
             event_queue.put(_DONE)
 
@@ -983,6 +991,19 @@ def submit_assistant_feedback(
     tracker: TrackingManager = Depends(get_tracker),
 ) -> dict[str, Any]:
     """Record or update recruiter feedback idempotently (zero PII logged to MLflow)."""
+    # Prefer authoritative server-recorded metadata when present (never trust spoofed latency)
+    server_meta = feedback_store.get_response_meta(
+        user_id=recruiter.user_id,
+        session_id=payload.session_id,
+        response_id=payload.response_id,
+    )
+    auth_tool = str(server_meta["tool_used"]) if server_meta and server_meta.get("tool_used") else payload.tool_used
+    auth_latency = (
+        float(server_meta["latency_seconds"])
+        if server_meta and server_meta.get("latency_seconds") is not None
+        else payload.latency_seconds
+    )
+
     rec = feedback_store.submit_feedback(
         user_id=recruiter.user_id,
         session_id=payload.session_id,
@@ -990,13 +1011,13 @@ def submit_assistant_feedback(
         helpful=payload.helpful,
         category=payload.category,
         comment=payload.comment,
-        tool_used=payload.tool_used,
-        latency_seconds=payload.latency_seconds,
+        tool_used=auth_tool,
+        latency_seconds=auth_latency,
         model_name=agent.config.model_name,
         prompt_version=getattr(agent, "prompt_profile", "optimized"),
         hardware_profile=os.getenv("TALENTFLOW_PERFORMANCE_PROFILE", "AUTO"),
     )
-    summary = feedback_store.get_summary()
+    summary = feedback_store.get_summary(user_id=recruiter.user_id)
 
     # Privacy-safe MLflow tracking (ZERO raw comments, prompts, CVs, or user_ids)
     metrics: dict[str, float] = {
@@ -1035,8 +1056,8 @@ def get_assistant_feedback_summary(
     recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
     feedback_store: FeedbackStore = Depends(get_feedback_store),
 ) -> FeedbackSummary:
-    """Return anonymized aggregate recruiter feedback metrics."""
-    return feedback_store.get_summary()
+    """Return anonymized recruiter-scoped aggregate feedback metrics."""
+    return feedback_store.get_summary(user_id=recruiter.user_id)
 
 
 # ---------------------------------------------------------------------------

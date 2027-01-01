@@ -1,8 +1,10 @@
-"""Dedicated, non-destructive SQLite feedback store with idempotent upsert.
+"""Dedicated, non-destructive SQLite feedback store with idempotent upsert & ownership verification.
 
 Guarantees:
 - Zero modification to the shared PostgreSQL database used by teammates.
 - Strict user isolation (`user_id` stored on every row; updates require matching owner).
+- Records authoritative server-side response metadata so feedback cannot spoof
+  latency or target another user's response.
 - Idempotent upsert on `(user_id, session_id, response_id)` so modifying a vote
   never creates duplicate votes.
 - Optional recruiter comments are stored locally only and NEVER forwarded to MLflow.
@@ -84,7 +86,7 @@ class FeedbackSummary(BaseModel):
 
 
 class FeedbackStore:
-    """Thread-safe SQLite store supporting upsert, summary aggregation, and deletion."""
+    """Thread-safe SQLite store supporting upsert, ownership checks, summaries, and deletion."""
 
     def __init__(self, db_path: Path | str | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else _default_db_path()
@@ -118,7 +120,69 @@ class FeedbackStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS assistant_response_meta (
+                    user_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    response_id TEXT NOT NULL,
+                    tool_used TEXT,
+                    latency_seconds REAL,
+                    model_name TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, session_id, response_id)
+                )
+                """
+            )
             conn.commit()
+
+    def register_response(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        response_id: str,
+        tool_used: str | None = None,
+        latency_seconds: float | None = None,
+        model_name: str | None = None,
+    ) -> None:
+        """Record authoritative server-side response metadata for ownership checks."""
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO assistant_response_meta (
+                    user_id, session_id, response_id, tool_used, latency_seconds, model_name, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, session_id, response_id, tool_used, latency_seconds, model_name, now),
+            )
+            conn.commit()
+
+    def get_response_meta(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        response_id: str,
+    ) -> dict[str, object] | None:
+        """Verify ownership and retrieve server-recorded metadata for a response."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT tool_used, latency_seconds, model_name
+                FROM assistant_response_meta
+                WHERE user_id = ? AND session_id = ? AND response_id = ?
+                """,
+                (user_id, session_id, response_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "tool_used": row["tool_used"],
+            "latency_seconds": row["latency_seconds"],
+            "model_name": row["model_name"],
+        }
 
     def submit_feedback(
         self,
@@ -201,12 +265,18 @@ class FeedbackStore:
             is_update=is_update,
         )
 
-    def get_summary(self) -> FeedbackSummary:
-        """Compute anonymized aggregate metrics (never invents fake rates)."""
+    def get_summary(self, *, user_id: str | None = None) -> FeedbackSummary:
+        """Compute anonymized aggregate metrics (optionally scoped to one user)."""
         with self._lock, self._connect() as conn:
-            rows = conn.execute(
-                "SELECT helpful, category, tool_used, latency_seconds FROM assistant_feedback"
-            ).fetchall()
+            if user_id is not None:
+                rows = conn.execute(
+                    "SELECT helpful, category, tool_used, latency_seconds FROM assistant_feedback WHERE user_id = ?",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT helpful, category, tool_used, latency_seconds FROM assistant_feedback"
+                ).fetchall()
 
         total = len(rows)
         if total == 0:

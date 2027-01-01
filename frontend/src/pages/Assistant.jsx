@@ -24,13 +24,17 @@ import { BackendContractNotice } from '../components/ui/DataState'
 import { useDemoMode } from '../contexts/DemoModeContext'
 import {
   ApiNotReadyError,
+  deleteHrKbDocument,
   extractAssistantDocumentText,
   fetchAssistantHardware,
   fetchAssistantHealth,
+  listHrKbDocuments,
+  searchHrKbDocuments,
   streamHrAssistant,
   submitAssistantFeedback,
   transcribeAssistantAudio,
   updateAssistantHardwareProfile,
+  uploadHrKbDocument,
 } from '../services/api'
 
 const suggestedPrompts = [
@@ -98,6 +102,71 @@ export default function Assistant() {
   // Live Agent Tracking & SSE Streaming
   const streamAbortRef = useRef(null)
   const [liveSteps, setLiveSteps] = useState([]) // [{ id, label, module, status, duration }]
+
+  // HR Knowledge Base (RAG) persistent panel — strictly separate from temporary attachments
+  const kbFileInputRef = useRef(null)
+  const [showKb, setShowKb] = useState(false)
+  const [kbDocs, setKbDocs] = useState([])
+  const [kbQuery, setKbQuery] = useState('')
+  const [kbHits, setKbHits] = useState([])
+  const [kbLoading, setKbLoading] = useState(false)
+  const [kbError, setKbError] = useState('')
+
+  async function refreshKbDocs() {
+    setKbLoading(true)
+    setKbError('')
+    try {
+      const docs = await listHrKbDocuments()
+      setKbDocs(Array.isArray(docs) ? docs : [])
+    } catch (err) {
+      setKbError(`Base documentaire indisponible : ${err.message}`)
+    } finally {
+      setKbLoading(false)
+    }
+  }
+
+  async function handleKbUpload(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    event.target.value = ''
+    setKbLoading(true)
+    setKbError('')
+    try {
+      await uploadHrKbDocument(file, false)
+      await refreshKbDocs()
+    } catch (err) {
+      setKbError(`Échec d’indexation : ${err.message}`)
+      setKbLoading(false)
+    }
+  }
+
+  async function handleKbDelete(docId) {
+    setKbLoading(true)
+    setKbError('')
+    try {
+      await deleteHrKbDocument(docId)
+      setKbHits([])
+      await refreshKbDocs()
+    } catch (err) {
+      setKbError(`Suppression impossible : ${err.message}`)
+      setKbLoading(false)
+    }
+  }
+
+  async function handleKbSearch(e) {
+    e.preventDefault()
+    if (!kbQuery.trim()) return
+    setKbLoading(true)
+    setKbError('')
+    try {
+      const hits = await searchHrKbDocuments(kbQuery.trim(), 4)
+      setKbHits(Array.isArray(hits) ? hits : [])
+    } catch (err) {
+      setKbError(`Recherche documentaire impossible : ${err.message}`)
+    } finally {
+      setKbLoading(false)
+    }
+  }
 
   // Recruiter Feedback Loop (idempotent per message)
   const [feedbackMap, setFeedbackMap] = useState({}) // { [msgId]: { helpful, category, saved } }
@@ -674,6 +743,19 @@ export default function Assistant() {
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
+                const next = !showKb
+                setShowKb(next)
+                if (next) refreshKbDocs()
+              }}
+              title="Gérer la base de connaissances RH (RAG)"
+            >
+              <FileText size={13} />
+              Base RH
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
                 const next = !showHardware
                 setShowHardware(next)
                 if (next && !hardwareInfo) loadHardware()
@@ -706,6 +788,105 @@ export default function Assistant() {
           </div>
         }
       />
+
+      {showKb && (
+        <section
+          className="card"
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+          aria-label="Base de connaissances RH"
+        >
+          <div className="toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <FileText size={14} /> Base de connaissances RH (RAG isolé — distinct des pièces jointes temporaires)
+            </strong>
+            <div className="toolbar" style={{ gap: 6 }}>
+              <input
+                ref={kbFileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt"
+                style={{ display: 'none' }}
+                onChange={handleKbUpload}
+                aria-label="Indexer un document RH"
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={kbLoading}
+                onClick={() => kbFileInputRef.current?.click()}
+              >
+                + Indexer un document
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={kbLoading}
+                onClick={refreshKbDocs}
+              >
+                Actualiser
+              </button>
+            </div>
+          </div>
+
+          {kbError && <div style={{ fontSize: 12.5, color: '#b91c1c' }}>{kbError}</div>}
+
+          <form onSubmit={handleKbSearch} className="toolbar" style={{ gap: 6 }}>
+            <input
+              type="text"
+              className="input"
+              value={kbQuery}
+              onChange={(e) => setKbQuery(e.target.value)}
+              placeholder="Rechercher dans vos guides et politiques RH…"
+              aria-label="Recherche base documentaire RH"
+            />
+            <button type="submit" className="btn btn-secondary btn-sm" disabled={kbLoading || !kbQuery.trim()}>
+              Rechercher
+            </button>
+          </form>
+
+          {kbDocs.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Aucun document RH indexé pour votre compte.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {kbDocs.map((d) => (
+                <div key={d.doc_id} className="toolbar" style={{ justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span>
+                    <strong>{d.filename}</strong> · {d.document_type} · {d.chunk_count} passages · {d.page_count} p.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={kbLoading}
+                    onClick={() => handleKbDelete(d.doc_id)}
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {kbHits.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+              {kbHits.map((h) => (
+                <div
+                  key={h.chunk_id}
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    padding: '6px 8px',
+                    fontSize: 12,
+                  }}
+                >
+                  <strong>{h.source_ref}</strong> (score BM25 : {h.score})
+                  <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>{h.passage}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {showHardware && (
         <section

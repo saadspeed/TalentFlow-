@@ -20,6 +20,7 @@ ScoreType = Literal[
     "matching_score",
     "recommendation_score",
     "cv_profile_facts",
+    "document_retrieval",
 ]
 
 _HUMAN_DECISION_LIMIT = (
@@ -255,4 +256,24 @@ def build_explainability_cards(tool_results: list[dict[str, Any]] | None) -> lis
             cards.extend(_cards_from_recommendations(data))
         elif tool == "analyze_cv":
             cards.extend(_cards_from_cv_analysis(data))
+        elif tool == "search_hr_documents":
+            hits = data.get("results") if isinstance(data.get("results"), list) else []
+            for h in hits[:5]:
+                if not isinstance(h, dict):
+                    continue
+                ref = str(h.get("source_ref") or h.get("filename") or "").strip()
+                if not ref:
+                    continue
+                cards.append(
+                    ExplainabilityCard(
+                        entity_id=ref,
+                        source_tool="search_hr_documents",
+                        score_type="document_retrieval",
+                        score_value=_to_float(h.get("score")),
+                        score_scale="BM25",
+                        verified_strengths=[f"Document: {h.get('filename', ref)}"],
+                        sources=[f"hr_document:{ref}"],
+                        limitations=f"Score lexical BM25 de recherche documentaire RH (distinct d'un score candidat). {_HUMAN_DECISION_LIMIT}",
+                    )
+                )
     return cards

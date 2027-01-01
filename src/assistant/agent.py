@@ -30,6 +30,11 @@ from src.assistant.documents.context_manager import (
 )
 from src.assistant.entities import CANDIDATE_ID_RE, resolve_entities
 from src.assistant.explainability import build_explainability_cards
+from src.assistant.memory_advanced import (
+    ConversationMemoryContext,
+    resolve_ordinal_reference,
+)
+from src.assistant.planner import build_execution_plan
 from src.assistant.guardrails import (
     authorize_tool_call,
     detect_language,
@@ -199,20 +204,56 @@ class TalentFlowAgent:
             "clarification_needed": resolution.clarification_needed,
             "clarification_message": resolution.clarification_message,
         }
+        messages = state.get("messages", [])
+        latest_text = str(getattr(messages[-1], "content", "") or "") if messages else ""
+
+        # Phase 2: Bounded multi-tool workflow planning (checked before single-entity
+        # clarification so HITL workflows like recommend -> interview register cleanly)
+        early_plan = build_execution_plan(
+            latest_text,
+            active_candidate_id=resolution.active_candidate_id,
+            active_job_id=resolution.active_job_id,
+            max_steps=self.config.max_tool_calls,
+        )
+        if early_plan is not None:
+            updates["execution_plan"] = early_plan.model_dump()
+            if early_plan.requires_human_confirmation:
+                updates["pending_confirmation"] = {
+                    "workflow_name": early_plan.workflow_name,
+                    "step_id": early_plan.steps[-1].step_id,
+                    "tool_name": early_plan.steps[-1].tool_name,
+                    "reason": "Sélection humaine du candidat requise avant la génération d'entretien.",
+                }
+
         if resolution.clarification_needed:
             updates["status"] = "clarification_needed"
             updates["final_response"] = resolution.clarification_message or ""
             return updates
 
-        messages = state.get("messages", [])
-        latest_text = str(getattr(messages[-1], "content", "") or "") if messages else ""
-        if _is_search_then_analyze_first(latest_text) and not resolution.active_candidate_id:
+        # Phase 3: Deterministic ordinal / contextual memory resolution
+        raw_mem = state.get("memory_context")
+        if isinstance(raw_mem, dict) and raw_mem:
+            mem_ctx = ConversationMemoryContext.model_validate(raw_mem)
+            ord_res = resolve_ordinal_reference(latest_text, mem_ctx)
+            if ord_res.needs_clarification and not resolution.active_candidate_id and not resolution.active_job_id:
+                updates["clarification_needed"] = True
+                updates["clarification_message"] = ord_res.clarification_message
+                updates["status"] = "clarification_needed"
+                updates["final_response"] = ord_res.clarification_message or ""
+                return updates
+            if ord_res.candidate_ids and not resolution.active_candidate_id:
+                updates["active_candidate_id"] = ord_res.candidate_ids[0]
+            if ord_res.job_id and not resolution.active_job_id:
+                updates["active_job_id"] = ord_res.job_id
+
+        if _is_search_then_analyze_first(latest_text) and not updates.get("active_candidate_id"):
             updates["pending_chained_action"] = "analyze_first_search_candidate"
 
         if self.fast_path_greetings:
             greeting_reply = _match_simple_greeting(latest_text)
             if greeting_reply:
                 updates["status"] = "completed"
+                updates["generation_mode"] = "deterministic_greeting"
                 updates["final_response"] = greeting_reply
         return updates
 
@@ -1160,44 +1201,136 @@ class TalentFlowAgent:
             return
 
         reply_text = str(merged_state.get("final_response", "") or "")
-        yield (
-            build_stream_event(
-                request_id=req_id,
-                session_id=sess_id,
-                event_type="response_started",
-                step="final_response",
-                status="running",
-                message="Rédaction de la réponse finale…",
-            ),
-            None,
-        )
+        seq_counter = 10
 
-        for chunk in chunk_reply_for_streaming(reply_text, chunk_words=6):
-            if cancel_event is not None and cancel_event.is_set():
-                yield (
-                    build_stream_event(
-                        request_id=req_id,
-                        session_id=sess_id,
-                        event_type="request_cancelled",
-                        step="cancelled",
-                        status="cancelled",
-                        duration_seconds=perf_counter() - start,
-                        message="Affichage annulé par l'utilisateur.",
-                    ),
-                    None,
-                )
-                return
+        # Emit confirmation_required when a HITL workflow pauses for human choice
+        pending_conf = merged_state.get("pending_confirmation")
+        if isinstance(pending_conf, dict) and pending_conf:
+            seq_counter += 1
             yield (
                 build_stream_event(
                     request_id=req_id,
                     session_id=sess_id,
-                    event_type="response_token",
-                    step="final_response",
-                    status="running",
-                    message=chunk,
+                    seq=seq_counter,
+                    event_type="confirmation_required",
+                    step=str(pending_conf.get("step_id") or "confirmation"),
+                    tool_name=str(pending_conf.get("tool_name") or "") or None,
+                    status="awaiting_confirmation",
+                    message=str(pending_conf.get("reason") or "Confirmation humaine requise."),
+                    metadata={"workflow_name": pending_conf.get("workflow_name")},
                 ),
                 None,
             )
+
+        # Phase 1: True LLM token streaming when no tool/deterministic formatter finalized reply;
+        # deterministic formatted replies are emitted directly without artificial word chunking.
+        tool_results_list = list(merged_state.get("tool_results") or [])
+        is_deterministic = bool(
+            merged_state.get("generation_mode") == "deterministic_greeting"
+            or merged_state.get("blocked")
+            or merged_state.get("clarification_needed")
+            or tool_results_list
+        )
+        gen_mode = "deterministic_formatter" if is_deterministic else "llm_stream"
+
+        seq_counter += 1
+        yield (
+            build_stream_event(
+                request_id=req_id,
+                session_id=sess_id,
+                seq=seq_counter,
+                event_type="response_started",
+                step="final_response",
+                status="running",
+                generation_mode=gen_mode,
+                message=(
+                    "Réponse structurée prête."
+                    if is_deterministic
+                    else "Génération de la réponse en direct (Ollama)…"
+                ),
+            ),
+            None,
+        )
+
+        if is_deterministic:
+            if reply_text:
+                seq_counter += 1
+                yield (
+                    build_stream_event(
+                        request_id=req_id,
+                        session_id=sess_id,
+                        seq=seq_counter,
+                        event_type="response_token",
+                        step="final_response",
+                        status="running",
+                        generation_mode=gen_mode,
+                        message=reply_text,
+                    ),
+                    None,
+                )
+        else:
+            # True incremental token streaming from ChatOllama.stream()
+            streamed_parts: list[str] = []
+            try:
+                sys_prompt = build_agent_system_prompt(
+                    active_candidate_id=merged_state.get("active_candidate_id"),
+                    active_job_id=merged_state.get("active_job_id"),
+                    profile=self.prompt_profile,
+                )
+                stream_msgs = [SystemMessage(content=sys_prompt), *lc_messages]
+                for chunk_msg in self.llm_manager.get_model().stream(stream_msgs):
+                    if cancel_event is not None and cancel_event.is_set():
+                        seq_counter += 1
+                        yield (
+                            build_stream_event(
+                                request_id=req_id,
+                                session_id=sess_id,
+                                seq=seq_counter,
+                                event_type="request_cancelled",
+                                step="cancelled",
+                                status="cancelled",
+                                duration_seconds=perf_counter() - start,
+                                message="Inférence Ollama annulée par l'utilisateur.",
+                            ),
+                            None,
+                        )
+                        return
+                    piece = str(getattr(chunk_msg, "content", "") or "")
+                    if piece:
+                        streamed_parts.append(piece)
+                        seq_counter += 1
+                        yield (
+                            build_stream_event(
+                                request_id=req_id,
+                                session_id=sess_id,
+                                seq=seq_counter,
+                                event_type="response_token",
+                                step="final_response",
+                                status="running",
+                                generation_mode=gen_mode,
+                                message=piece,
+                            ),
+                            None,
+                        )
+                if streamed_parts:
+                    reply_text = "".join(streamed_parts)
+            except Exception:
+                # Fallback strictly to already-computed reply text without inventing data
+                if reply_text:
+                    seq_counter += 1
+                    yield (
+                        build_stream_event(
+                            request_id=req_id,
+                            session_id=sess_id,
+                            seq=seq_counter,
+                            event_type="response_token",
+                            step="final_response",
+                            status="running",
+                            generation_mode="fallback_reply",
+                            message=reply_text,
+                        ),
+                        None,
+                    )
 
         latency = round(perf_counter() - start, 3)
         timing_out = dict(merged_state.get("timing_breakdown") or {})

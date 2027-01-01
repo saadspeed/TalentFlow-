@@ -35,6 +35,10 @@ class AgentState(TypedDict, total=False):
     pending_tool_calls: list[dict[str, Any]]
     validated_tool_calls: list[dict[str, Any]]
     pending_chained_action: str | None
+    execution_plan: dict[str, Any] | None
+    pending_confirmation: dict[str, Any] | None
+    memory_context: dict[str, Any] | None
+    generation_mode: str | None
     tool_calls_count: int
     tool_calls_used: list[str]
     tool_results: list[dict[str, Any]]
@@ -106,6 +110,10 @@ def create_initial_state(
         pending_tool_calls=[],
         validated_tool_calls=[],
         pending_chained_action=None,
+        execution_plan=None,
+        pending_confirmation=None,
+        memory_context=None,
+        generation_mode=None,
         tool_calls_count=0,
         tool_calls_used=[],
         tool_results=[],

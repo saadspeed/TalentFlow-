@@ -22,6 +22,7 @@ from src.assistant.adapters.postgres_adapter import (
     PostgresGetJobAdapter,
     PostgresListJobsAdapter,
 )
+from src.assistant.adapters.rag_adapter import HRDocumentRAGAdapter
 from src.assistant.tool_contracts import TOOL_REGISTRY, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -232,6 +233,9 @@ def create_default_registry(
 
     for name, contract in TOOL_REGISTRY.items():
         if name in {"get_job", "list_jobs"}:
+            continue
+        if name == "search_hr_documents":
+            registry.register(HRDocumentRAGAdapter())
             continue
         if name in http_adapters:
             registry.register(http_adapters[name])

@@ -33,7 +33,7 @@ def test_all_8_tools_detected_from_openapi():
     client.request.return_value = _FakeResp(200, openapi)
     reg = create_default_registry(internal_api_url="http://127.0.0.1:8001", http_client=client)
     statuses = reg.list_statuses()
-    assert len(statuses) == 8
+    assert len(statuses) == 9  # 8 business tools + search_hr_documents (HR RAG)
     assert all(v == "connected" for v in statuses.values())
 
 

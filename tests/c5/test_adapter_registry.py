@@ -181,7 +181,7 @@ def test_8_registry_statuses_exact_keys_and_no_unknown_tools(monkeypatch):
     )
     statuses = reg.list_statuses()
     assert set(statuses.keys()) == set(TOOL_REGISTRY.keys())
-    assert len(statuses) == 8
+    assert len(statuses) == 9  # 8 business tools + search_hr_documents (HR RAG)
     assert statuses["search_candidates"] == "connected"
     assert statuses["analyze_cv"] == "unavailable"
 

@@ -17,11 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 StreamEventType = Literal[
     "request_started",
+    "context_prepared",
     "planning_started",
     "planning_completed",
     "tool_started",
     "tool_completed",
     "tool_failed",
+    "retrieval_started",
+    "retrieval_completed",
     "document_retrieval_started",
     "document_retrieval_completed",
     "response_started",
@@ -68,6 +71,7 @@ class StreamEvent(BaseModel):
 
     request_id: str
     session_id: str | None = None
+    seq: int = 0
     event_type: StreamEventType
     timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -77,6 +81,7 @@ class StreamEvent(BaseModel):
     module: str | None = None
     status: str = "running"
     duration_seconds: float | None = None
+    generation_mode: str | None = None
     message: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -110,10 +115,12 @@ def build_stream_event(
     request_id: str,
     event_type: StreamEventType,
     session_id: str | None = None,
+    seq: int = 0,
     step: str | None = None,
     tool_name: str | None = None,
     status: str = "running",
     duration_seconds: float | None = None,
+    generation_mode: str | None = None,
     message: str = "",
     metadata: dict[str, Any] | None = None,
 ) -> StreamEvent:
@@ -121,12 +128,14 @@ def build_stream_event(
     return StreamEvent(
         request_id=request_id,
         session_id=session_id,
+        seq=seq,
         event_type=event_type,
         step=step,
         tool_name=tool_name,
         module=module,
         status=status,
         duration_seconds=round(duration_seconds, 3) if duration_seconds is not None else None,
+        generation_mode=generation_mode,
         message=message,
         metadata=sanitize_event_metadata(metadata),
     )
