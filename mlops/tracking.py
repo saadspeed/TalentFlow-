@@ -114,6 +114,13 @@ PROPOSED_MODULE_METRICS: dict[str, set[str]] = {
         "cpu_fallback_count",
         "error_rate",
     },
+    "feedback": {
+        "feedback_total_count",
+        "feedback_positive_count",
+        "feedback_negative_count",
+        "feedback_satisfaction_rate",
+        "feedback_mean_latency_seconds",
+    },
 }
 
 _FORBIDDEN_PARAM_KEYS = {

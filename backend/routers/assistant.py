@@ -11,11 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import os
+import queue
 import threading
 from time import perf_counter
 from typing import Any
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi.responses import StreamingResponse
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +32,9 @@ from src.assistant.audio import (
     TranscriptionResult,
 )
 from src.assistant.config import config as assistant_config
+from src.assistant.feedback import FeedbackCategory, FeedbackStore, FeedbackSummary
+from src.assistant.rag import HRDocumentMeta, HRDocumentRAGStore, RAGSearchResult
+from src.assistant.streaming import build_stream_event, format_sse
 from src.assistant.documents import (
     DocumentContextInput,
     DocumentEngineUnavailableError,
@@ -204,6 +210,16 @@ def get_document_extractor() -> LocalDocumentExtractor:
     return LocalDocumentExtractor(image_ocr=get_image_ocr())
 
 
+@lru_cache(maxsize=1)
+def get_feedback_store() -> FeedbackStore:
+    return FeedbackStore()
+
+
+@lru_cache(maxsize=1)
+def get_hr_rag_store() -> HRDocumentRAGStore:
+    return HRDocumentRAGStore(extractor=get_document_extractor())
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -374,6 +390,187 @@ def assistant_chat(
         tool_calls_used=agent_res.tool_calls_used,
         latency_seconds=api_latency,
         model=agent_res.model,
+    )
+
+
+@router.post("/chat/stream")
+async def assistant_chat_stream(
+    request: Request,
+    payload: AssistantChatRequest,
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    agent: TalentFlowAgent = Depends(get_assistant_agent),
+    store: SessionStore = Depends(get_session_store),
+    tracker: TrackingManager = Depends(get_tracker),
+) -> StreamingResponse:
+    """Stream real observable LangGraph execution events and final reply chunks via SSE."""
+    request_id = f"req_{uuid4().hex[:12]}"
+    api_start = perf_counter()
+
+    # 1. Load or create user-isolated persistent session
+    session_record = None
+    prior_candidate_id: str | None = None
+    prior_job_id: str | None = None
+    effective_history: list[dict[str, str]] = []
+    memory_used = 0
+
+    try:
+        if payload.session_id:
+            try:
+                session_record = store.get_session(
+                    payload.session_id,
+                    user_id=recruiter.user_id,
+                    max_messages=assistant_config.max_history_messages,
+                )
+                memory_used = 1
+            except SessionNotFoundError:
+                session_record = store.create_session(
+                    user_id=recruiter.user_id,
+                    session_id=payload.session_id,
+                )
+        else:
+            session_record = store.create_session(user_id=recruiter.user_id)
+
+        prior_candidate_id = session_record.active_candidate_id
+        prior_job_id = session_record.active_job_id
+        if session_record.messages:
+            effective_history = list(session_record.messages)
+    except SessionAccessDeniedError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this conversation session.",
+        )
+    except (psycopg.Error, OSError, ValueError):
+        session_record = None
+
+    if not effective_history and payload.history:
+        effective_history = sanitize_history_messages(
+            [item.model_dump() for item in payload.history],
+            max_messages=assistant_config.max_history_messages,
+        )
+
+    acquired = _inference_semaphore.acquire(timeout=CONCURRENCY_WAIT_SECONDS)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Assistant inference queue is busy. Please retry shortly.",
+        )
+
+    cancel_event = threading.Event()
+    event_queue: queue.Queue[Any] = queue.Queue()
+    _DONE = object()
+
+    def _worker() -> None:
+        final_agent_res = None
+        try:
+            for ev, maybe_resp in agent.invoke_stream(
+                message=payload.message,
+                history=effective_history,
+                conversation_id=session_record.session_id if session_record else payload.session_id,
+                active_candidate_id=prior_candidate_id,
+                active_job_id=prior_job_id,
+                document_context=payload.document_context,
+                request_id=request_id,
+                cancel_event=cancel_event,
+            ):
+                if maybe_resp is not None:
+                    final_agent_res = maybe_resp
+                event_queue.put(ev)
+        except Exception as exc:
+            event_queue.put(
+                build_stream_event(
+                    request_id=request_id,
+                    session_id=session_record.session_id if session_record else payload.session_id,
+                    event_type="error",
+                    step="stream",
+                    status="error",
+                    duration_seconds=perf_counter() - api_start,
+                    message=f"Streaming error ({type(exc).__name__}).",
+                )
+            )
+        finally:
+            if final_agent_res is not None and not cancel_event.is_set():
+                if session_record is not None:
+                    try:
+                        store.append_turn(
+                            session_id=session_record.session_id,
+                            user_id=recruiter.user_id,
+                            user_message=payload.message,
+                            assistant_reply=final_agent_res.reply,
+                            active_candidate_id=final_agent_res.active_candidate_id,
+                            active_job_id=final_agent_res.active_job_id,
+                        )
+                    except (psycopg.Error, OSError, SessionNotFoundError):
+                        pass
+
+                tracker.log_agent_run(
+                    metrics={
+                        "api_response_time_seconds": round(perf_counter() - api_start, 3),
+                        "agent_latency_seconds": final_agent_res.latency_seconds,
+                        "agent_tool_calls_count": len(final_agent_res.tool_calls_used),
+                        "agent_error_count": 1 if final_agent_res.error_type else 0,
+                        "agent_timeout_count": 1 if final_agent_res.error_type == "timeout" else 0,
+                        "agent_service_failure_count": 1 if final_agent_res.error_type == "ollama_error" else 0,
+                        "agent_unavailable_tool_count": final_agent_res.unavailable_tool_count,
+                        "agent_validation_error_count": final_agent_res.validation_error_count,
+                        "agent_blocked_count": 1 if final_agent_res.blocked else 0,
+                        "agent_memory_used": memory_used,
+                        "input_tokens": final_agent_res.input_tokens,
+                        "output_tokens": final_agent_res.output_tokens,
+                    },
+                    model_name=final_agent_res.model,
+                    model_config=agent.config,
+                    status_label=final_agent_res.status,
+                )
+
+            _inference_semaphore.release()
+            event_queue.put(_DONE)
+
+    worker = threading.Thread(target=_worker, daemon=True)
+    worker.start()
+
+    async def _sse_generator():
+        import asyncio
+
+        heartbeat_interval = 10.0
+        last_emit = perf_counter()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    cancel_event.set()
+                    break
+                try:
+                    item = event_queue.get_nowait()
+                except queue.Empty:
+                    if perf_counter() - last_emit >= heartbeat_interval:
+                        hb = build_stream_event(
+                            request_id=request_id,
+                            session_id=session_record.session_id if session_record else payload.session_id,
+                            event_type="heartbeat",
+                            step="waiting",
+                            status="running",
+                            duration_seconds=perf_counter() - api_start,
+                            message="Exécution en cours…",
+                        )
+                        yield format_sse(hb)
+                        last_emit = perf_counter()
+                    await asyncio.sleep(0.05)
+                    continue
+
+                if item is _DONE:
+                    break
+                yield format_sse(item)
+                last_emit = perf_counter()
+        finally:
+            cancel_event.set()
+
+    return StreamingResponse(
+        _sse_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -758,3 +955,165 @@ def update_assistant_hardware_profile(
             "agent_timeout_seconds": agent.agent_timeout_seconds,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Recruiter Feedback Loop Endpoints (Phase 3 — Privacy-Safe MLflow)
+# ---------------------------------------------------------------------------
+
+
+class FeedbackSubmitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    session_id: str = Field(min_length=1, max_length=64)
+    response_id: str = Field(min_length=1, max_length=64)
+    helpful: bool
+    category: FeedbackCategory | None = None
+    comment: str | None = Field(default=None, max_length=500)
+    tool_used: str | None = Field(default=None, max_length=64)
+    latency_seconds: float | None = Field(default=None, ge=0.0)
+
+
+@router.post("/feedback")
+def submit_assistant_feedback(
+    payload: FeedbackSubmitRequest,
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    agent: TalentFlowAgent = Depends(get_assistant_agent),
+    feedback_store: FeedbackStore = Depends(get_feedback_store),
+    tracker: TrackingManager = Depends(get_tracker),
+) -> dict[str, Any]:
+    """Record or update recruiter feedback idempotently (zero PII logged to MLflow)."""
+    rec = feedback_store.submit_feedback(
+        user_id=recruiter.user_id,
+        session_id=payload.session_id,
+        response_id=payload.response_id,
+        helpful=payload.helpful,
+        category=payload.category,
+        comment=payload.comment,
+        tool_used=payload.tool_used,
+        latency_seconds=payload.latency_seconds,
+        model_name=agent.config.model_name,
+        prompt_version=getattr(agent, "prompt_profile", "optimized"),
+        hardware_profile=os.getenv("TALENTFLOW_PERFORMANCE_PROFILE", "AUTO"),
+    )
+    summary = feedback_store.get_summary()
+
+    # Privacy-safe MLflow tracking (ZERO raw comments, prompts, CVs, or user_ids)
+    metrics: dict[str, float] = {
+        "feedback_total_count": float(summary.total_count),
+        "feedback_positive_count": float(summary.positive_count),
+        "feedback_negative_count": float(summary.negative_count),
+    }
+    if summary.satisfaction_rate is not None:
+        metrics["feedback_satisfaction_rate"] = float(summary.satisfaction_rate)
+    if summary.mean_latency_seconds is not None:
+        metrics["feedback_mean_latency_seconds"] = float(summary.mean_latency_seconds)
+
+    tracker.log_module_experiment(
+        module="feedback",
+        model_name=agent.config.model_name,
+        model_version=getattr(agent, "prompt_profile", "optimized"),
+        metrics=metrics,
+        hyperparameters={
+            "hardware_profile": os.getenv("TALENTFLOW_PERFORMANCE_PROFILE", "AUTO"),
+            "categories_count": len(summary.by_category),
+        },
+        run_name="feedback-aggregate",
+    )
+    return {
+        "response_id": rec.response_id,
+        "session_id": rec.session_id,
+        "helpful": rec.helpful,
+        "category": rec.category,
+        "is_update": rec.is_update,
+        "summary": summary.model_dump(),
+    }
+
+
+@router.get("/feedback/summary", response_model=FeedbackSummary)
+def get_assistant_feedback_summary(
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    feedback_store: FeedbackStore = Depends(get_feedback_store),
+) -> FeedbackSummary:
+    """Return anonymized aggregate recruiter feedback metrics."""
+    return feedback_store.get_summary()
+
+
+# ---------------------------------------------------------------------------
+# HR Document RAG Knowledge Base Endpoints (Phase 6 — Isolated from Bilal)
+# ---------------------------------------------------------------------------
+
+
+class KBSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=2, max_length=500)
+    top_k: int = Field(default=4, ge=1, le=10)
+
+
+@router.post("/kb/documents")
+async def upload_hr_kb_document(
+    file: UploadFile = File(...),
+    shared: bool = Form(default=False),
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    rag_store: HRDocumentRAGStore = Depends(get_hr_rag_store),
+) -> dict[str, Any]:
+    """Ingest an authorized HR document into the isolated RAG knowledge base."""
+    raw_bytes = await file.read(rag_store.extractor.config.max_file_bytes + 1)
+    if len(raw_bytes) > rag_store.extractor.config.max_file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Document exceeds maximum allowed size.",
+        )
+    try:
+        meta, is_dup = rag_store.ingest_bytes(
+            data=raw_bytes,
+            filename=file.filename or "hr_doc.pdf",
+            owner_id=recruiter.user_id,
+            shared=shared,
+        )
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except DocumentEngineUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+    return {"document": meta.model_dump(), "is_duplicate": is_dup}
+
+
+@router.get("/kb/documents", response_model=list[HRDocumentMeta])
+def list_hr_kb_documents(
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    rag_store: HRDocumentRAGStore = Depends(get_hr_rag_store),
+) -> list[HRDocumentMeta]:
+    """List HR knowledge-base documents accessible to the authenticated recruiter."""
+    return rag_store.list_documents(user_id=recruiter.user_id)
+
+
+@router.delete("/kb/documents/{doc_id}")
+def delete_hr_kb_document(
+    doc_id: str,
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    rag_store: HRDocumentRAGStore = Depends(get_hr_rag_store),
+) -> dict[str, Any]:
+    """Delete an HR knowledge-base document owned by the authenticated recruiter."""
+    deleted = rag_store.delete_document(doc_id=doc_id, user_id=recruiter.user_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found or access denied.",
+        )
+    return {"doc_id": doc_id, "deleted": True}
+
+
+@router.post("/kb/search", response_model=list[RAGSearchResult])
+def search_hr_kb_documents(
+    payload: KBSearchRequest,
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    rag_store: HRDocumentRAGStore = Depends(get_hr_rag_store),
+) -> list[RAGSearchResult]:
+    """Search authorized HR policy/procedure documents (separate from search_candidates)."""
+    return rag_store.search(
+        query=payload.query,
+        user_id=recruiter.user_id,
+        top_k=payload.top_k,
+    )

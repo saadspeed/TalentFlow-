@@ -51,6 +51,7 @@ class MLOpsConfig:
     ocr_experiment: str = "TalentFlow-C5-OCR"
     documents_experiment: str = "TalentFlow-C5-Documents"
     hardware_experiment: str = "TalentFlow-C5-Hardware-Performance"
+    feedback_experiment: str = "TalentFlow-C5-User-Feedback"
 
     # Benchmark & MLOps paths (relative to ROOT_DIR — Windows/Linux portable)
     benchmark_version: str = "2.1"
@@ -103,6 +104,7 @@ class MLOpsConfig:
             "ocr": self.ocr_experiment,
             "documents": self.documents_experiment,
             "hardware_performance": self.hardware_experiment,
+            "feedback": self.feedback_experiment,
         }
         if module not in mapping:
             raise ValueError(

@@ -5,8 +5,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import json
 import re
+import threading
 from time import perf_counter
-from typing import Any
+from typing import Any, Iterator
+from uuid import uuid4
 
 import httpx
 from langchain_core.messages import (
@@ -27,6 +29,7 @@ from src.assistant.documents.context_manager import (
     prepare_document_context,
 )
 from src.assistant.entities import CANDIDATE_ID_RE, resolve_entities
+from src.assistant.explainability import build_explainability_cards
 from src.assistant.guardrails import (
     authorize_tool_call,
     detect_language,
@@ -37,6 +40,11 @@ from src.assistant.llm import LLMManager, get_llm_manager
 from src.assistant.prompts import build_agent_system_prompt
 from src.assistant.response_formatter import format_structured_response
 from src.assistant.state import AgentResponse, AgentState, create_initial_state
+from src.assistant.streaming import (
+    StreamEvent,
+    build_stream_event,
+    chunk_reply_for_streaming,
+)
 from src.assistant.tool_contracts import get_tool_schemas, validate_tool_arguments
 
 
@@ -940,4 +948,311 @@ class TalentFlowAgent:
             unavailable_tool_count=int(final_state.get("unavailable_tool_count", 0)),
             mlflow_run_id=mlflow_run_id,
             timing_breakdown=timing_out,
+        )
+
+    def invoke_stream(
+        self,
+        message: str,
+        history: list[dict[str, str]] | None = None,
+        conversation_id: str | None = None,
+        active_candidate_id: str | None = None,
+        active_job_id: str | None = None,
+        document_context: DocumentContextInput | dict[str, Any] | None = None,
+        request_id: str | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[tuple[StreamEvent, AgentResponse | None]]:
+        """Stream real observable LangGraph execution events and progressive reply chunks."""
+        if not message or not message.strip():
+            raise ValueError("User message cannot be empty.")
+
+        req_id = request_id or f"req_{uuid4().hex[:12]}"
+        start = perf_counter()
+        llm_message = message.strip()
+        prepared_doc: PreparedDocumentContext | None = None
+        if document_context is not None:
+            doc_input = (
+                document_context
+                if isinstance(document_context, DocumentContextInput)
+                else DocumentContextInput.model_validate(document_context)
+            )
+            prepared_doc = prepare_document_context(
+                doc_input,
+                user_query=llm_message,
+                num_ctx=self.config.num_ctx,
+            )
+            llm_message = f"{llm_message}\n\n{prepared_doc.prompt_block}"
+
+        lc_messages = _to_langchain_messages(
+            message=llm_message,
+            history=history,
+            max_history=self.config.max_history_messages,
+        )
+        initial_state = create_initial_state(
+            messages=lc_messages,
+            conversation_id=conversation_id,
+            active_candidate_id=active_candidate_id,
+            active_job_id=active_job_id,
+            user_language=detect_language(message),
+        )
+        sess_id = str(initial_state["conversation_id"])
+
+        yield (
+            build_stream_event(
+                request_id=req_id,
+                session_id=sess_id,
+                event_type="request_started",
+                step="understanding",
+                status="running",
+                message="Analyse de la demande reçue.",
+                metadata={"has_document": prepared_doc is not None},
+            ),
+            None,
+        )
+
+        merged_state: dict[str, Any] = dict(initial_state)
+        emitted_result_count = 0
+        last_node_ts = perf_counter()
+
+        try:
+            for update in self.graph.stream(initial_state, stream_mode="updates"):
+                if cancel_event is not None and cancel_event.is_set():
+                    yield (
+                        build_stream_event(
+                            request_id=req_id,
+                            session_id=sess_id,
+                            event_type="request_cancelled",
+                            step="cancelled",
+                            status="cancelled",
+                            duration_seconds=perf_counter() - start,
+                            message="Requête annulée par l'utilisateur.",
+                        ),
+                        None,
+                    )
+                    return
+
+                now = perf_counter()
+                node_dur = now - last_node_ts
+                last_node_ts = now
+
+                for node_name, node_delta in update.items():
+                    if isinstance(node_delta, dict):
+                        merged_state.update(node_delta)
+
+                    if node_name == "guardrail":
+                        yield (
+                            build_stream_event(
+                                request_id=req_id,
+                                session_id=sess_id,
+                                event_type="planning_started",
+                                step="guardrail",
+                                status="blocked" if merged_state.get("blocked") else "completed",
+                                duration_seconds=node_dur,
+                                message=(
+                                    "Demande bloquée par les garde-fous."
+                                    if merged_state.get("blocked")
+                                    else "Contrôles de sécurité validés."
+                                ),
+                            ),
+                            None,
+                        )
+                    elif node_name == "entity_resolution":
+                        yield (
+                            build_stream_event(
+                                request_id=req_id,
+                                session_id=sess_id,
+                                event_type="planning_completed",
+                                step="entity_resolution",
+                                status="completed",
+                                duration_seconds=node_dur,
+                                message="Entités et contexte conversationnel résolus.",
+                                metadata={
+                                    "active_candidate_id": merged_state.get("active_candidate_id"),
+                                    "active_job_id": merged_state.get("active_job_id"),
+                                },
+                            ),
+                            None,
+                        )
+                    elif node_name == "tool_validation":
+                        validated = node_delta.get("validated_tool_calls") if isinstance(node_delta, dict) else []
+                        for call in validated or []:
+                            tname = str(call.get("name") or "")
+                            if tname:
+                                yield (
+                                    build_stream_event(
+                                        request_id=req_id,
+                                        session_id=sess_id,
+                                        event_type="tool_started",
+                                        step=tname,
+                                        tool_name=tname,
+                                        status="running",
+                                        message=f"Exécution de {tname}…",
+                                    ),
+                                    None,
+                                )
+                    elif node_name == "tool_execution":
+                        all_results = list(merged_state.get("tool_results") or [])
+                        new_results = all_results[emitted_result_count:]
+                        emitted_result_count = len(all_results)
+                        timing_map = dict(merged_state.get("timing_breakdown") or {})
+                        for res in new_results:
+                            tname = str(res.get("tool") or res.get("tool_name") or "")
+                            tstatus = str(res.get("status") or "unknown")
+                            ok = tstatus in {"ok", "success"}
+                            tdur = timing_map.get(f"tool_{tname}_seconds", node_dur)
+                            yield (
+                                build_stream_event(
+                                    request_id=req_id,
+                                    session_id=sess_id,
+                                    event_type="tool_completed" if ok else "tool_failed",
+                                    step=tname,
+                                    tool_name=tname,
+                                    status="completed" if ok else tstatus,
+                                    duration_seconds=tdur,
+                                    message=(
+                                        f"{tname} terminé."
+                                        if ok
+                                        else f"{tname} : {tstatus}."
+                                    ),
+                                ),
+                                None,
+                            )
+                    elif node_name == "error_handling":
+                        yield (
+                            build_stream_event(
+                                request_id=req_id,
+                                session_id=sess_id,
+                                event_type="error",
+                                step="error_handling",
+                                status="error",
+                                duration_seconds=node_dur,
+                                message=str(merged_state.get("error_type") or "execution_error"),
+                            ),
+                            None,
+                        )
+        except Exception as exc:
+            yield (
+                build_stream_event(
+                    request_id=req_id,
+                    session_id=sess_id,
+                    event_type="error",
+                    step="agent",
+                    status="error",
+                    duration_seconds=perf_counter() - start,
+                    message=f"Erreur lors de l'exécution ({type(exc).__name__}).",
+                ),
+                None,
+            )
+            return
+
+        if cancel_event is not None and cancel_event.is_set():
+            yield (
+                build_stream_event(
+                    request_id=req_id,
+                    session_id=sess_id,
+                    event_type="request_cancelled",
+                    step="cancelled",
+                    status="cancelled",
+                    duration_seconds=perf_counter() - start,
+                    message="Requête annulée par l'utilisateur.",
+                ),
+                None,
+            )
+            return
+
+        reply_text = str(merged_state.get("final_response", "") or "")
+        yield (
+            build_stream_event(
+                request_id=req_id,
+                session_id=sess_id,
+                event_type="response_started",
+                step="final_response",
+                status="running",
+                message="Rédaction de la réponse finale…",
+            ),
+            None,
+        )
+
+        for chunk in chunk_reply_for_streaming(reply_text, chunk_words=6):
+            if cancel_event is not None and cancel_event.is_set():
+                yield (
+                    build_stream_event(
+                        request_id=req_id,
+                        session_id=sess_id,
+                        event_type="request_cancelled",
+                        step="cancelled",
+                        status="cancelled",
+                        duration_seconds=perf_counter() - start,
+                        message="Affichage annulé par l'utilisateur.",
+                    ),
+                    None,
+                )
+                return
+            yield (
+                build_stream_event(
+                    request_id=req_id,
+                    session_id=sess_id,
+                    event_type="response_token",
+                    step="final_response",
+                    status="running",
+                    message=chunk,
+                ),
+                None,
+            )
+
+        latency = round(perf_counter() - start, 3)
+        timing_out = dict(merged_state.get("timing_breakdown") or {})
+        timing_out["total_agent_seconds"] = latency
+
+        final_resp = AgentResponse(
+            conversation_id=sess_id,
+            reply=reply_text,
+            status=merged_state.get("status", "completed"),
+            model=self.llm_manager.model_name,
+            active_candidate_id=merged_state.get("active_candidate_id"),
+            active_job_id=merged_state.get("active_job_id"),
+            tool_calls_used=list(merged_state.get("tool_calls_used", [])),
+            tool_results=list(merged_state.get("tool_results", [])),
+            sources=list(merged_state.get("sources", [])),
+            blocked=bool(merged_state.get("blocked", False)),
+            blocked_reason=merged_state.get("blocked_reason"),
+            clarification_needed=bool(merged_state.get("clarification_needed", False)),
+            error=merged_state.get("error"),
+            error_type=merged_state.get("error_type"),
+            latency_seconds=latency,
+            input_tokens=int(merged_state.get("input_tokens", 0)),
+            output_tokens=int(merged_state.get("output_tokens", 0)),
+            validation_error_count=int(merged_state.get("validation_error_count", 0)),
+            unavailable_tool_count=int(merged_state.get("unavailable_tool_count", 0)),
+            mlflow_run_id=None,
+            timing_breakdown=timing_out,
+        )
+        xai_cards = [
+            card.model_dump()
+            for card in build_explainability_cards(final_resp.tool_results)
+        ]
+        yield (
+            build_stream_event(
+                request_id=req_id,
+                session_id=sess_id,
+                event_type="response_completed",
+                step="final_response",
+                status=final_resp.status,
+                duration_seconds=latency,
+                message="Réponse terminée.",
+                metadata={
+                    "status": final_resp.status,
+                    "tool_calls_used": final_resp.tool_calls_used,
+                    "active_candidate_id": final_resp.active_candidate_id,
+                    "active_job_id": final_resp.active_job_id,
+                    "model": final_resp.model,
+                    "latency_seconds": latency,
+                    "explanations": xai_cards[:8],
+                    "sources": [
+                        f"{s.get('type', '')}:{s.get('id', '')}"
+                        for s in final_resp.sources[:20]
+                        if isinstance(s, dict)
+                    ],
+                },
+            ),
+            final_resp,
         )

@@ -11,6 +11,8 @@ import {
   Send,
   Sparkles,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
   VolumeX,
   Wrench,
@@ -22,10 +24,11 @@ import { BackendContractNotice } from '../components/ui/DataState'
 import { useDemoMode } from '../contexts/DemoModeContext'
 import {
   ApiNotReadyError,
-  askHrAssistant,
   extractAssistantDocumentText,
   fetchAssistantHardware,
   fetchAssistantHealth,
+  streamHrAssistant,
+  submitAssistantFeedback,
   transcribeAssistantAudio,
   updateAssistantHardwareProfile,
 } from '../services/api'
@@ -91,6 +94,31 @@ export default function Assistant() {
   const [hardwareInfo, setHardwareInfo] = useState(null)
   const [hardwareLoading, setHardwareLoading] = useState(false)
   const [hardwareError, setHardwareError] = useState('')
+
+  // Live Agent Tracking & SSE Streaming
+  const streamAbortRef = useRef(null)
+  const [liveSteps, setLiveSteps] = useState([]) // [{ id, label, module, status, duration }]
+
+  // Recruiter Feedback Loop (idempotent per message)
+  const [feedbackMap, setFeedbackMap] = useState({}) // { [msgId]: { helpful, category, saved } }
+
+  async function handleSendFeedback(msg, helpful, category = null) {
+    if (!sessionId || !msg?.id) return
+    setFeedbackMap((prev) => ({ ...prev, [msg.id]: { helpful, category, saved: false } }))
+    try {
+      await submitAssistantFeedback({
+        sessionId,
+        responseId: msg.id,
+        helpful,
+        category: helpful ? null : (category || 'other'),
+        toolUsed: Array.isArray(msg.tools) && msg.tools.length > 0 ? msg.tools[0] : null,
+        latencySeconds: typeof msg.latency === 'number' ? msg.latency : null,
+      })
+      setFeedbackMap((prev) => ({ ...prev, [msg.id]: { helpful, category, saved: true } }))
+    } catch (err) {
+      setMediaNotice({ type: 'error', text: `Feedback non enregistré : ${err.message}` })
+    }
+  }
 
   const loadHardware = useCallback(async () => {
     setHardwareLoading(true)
@@ -405,6 +433,13 @@ export default function Assistant() {
     setApiNotice(null)
   }
 
+  function cancelActiveStream() {
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort()
+      streamAbortRef.current = null
+    }
+  }
+
   async function sendMessage(rawText) {
     const trimmed = (rawText || '').trim()
     const trimmedOcr = ocrEditableText.trim()
@@ -436,6 +471,7 @@ export default function Assistant() {
         }
       : null
 
+    const assistantMsgId = `a_${Date.now()}`
     const userMsg = {
       id: `u_${Date.now()}`,
       role: 'user',
@@ -448,52 +484,143 @@ export default function Assistant() {
       .filter((m) => m.id !== 'welcome' && !m.isError)
       .map((m) => ({ role: m.role, content: m.text }))
 
-    setMessages((prev) => [...prev, userMsg])
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: assistantMsgId,
+        role: 'assistant',
+        text: '',
+        streaming: true,
+        sources: [],
+        tools: [],
+        status: 'running',
+      },
+    ])
     setInput('')
     clearSelectedImage()
     setMediaNotice(null)
     setSending(true)
     setApiNotice(null)
+    setLiveSteps([])
+
+    const controller = new AbortController()
+    streamAbortRef.current = controller
+    let streamedText = ''
 
     try {
-      const res = await askHrAssistant({
+      await streamHrAssistant({
         message: userQuestion,
         history: priorHistory,
         sessionId,
         documentContext,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          if (ev.session_id) setSessionId(ev.session_id)
+
+          if (ev.event_type === 'response_token') {
+            streamedText += ev.message || ''
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, text: streamedText } : m
+              )
+            )
+            return
+          }
+
+          if (ev.event_type === 'response_completed') {
+            const meta = ev.metadata || {}
+            const parsedSources = Array.isArray(meta.sources)
+              ? meta.sources.map((s) => {
+                  const [type, ...rest] = String(s).split(':')
+                  return { type, id: rest.join(':') }
+                })
+              : []
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: streamedText || 'Réponse reçue.',
+                      streaming: false,
+                      sources: parsedSources,
+                      tools: meta.tool_calls_used || [],
+                      status: meta.status || ev.status || 'completed',
+                      latency: meta.latency_seconds ?? ev.duration_seconds,
+                      model: meta.model,
+                      explanations: Array.isArray(meta.explanations) ? meta.explanations : [],
+                    }
+                  : m
+              )
+            )
+          }
+
+          if (ev.event_type === 'error') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      streaming: false,
+                      isError: true,
+                      text: streamedText || `Erreur : ${ev.message || 'erreur d’exécution'}`,
+                    }
+                  : m
+              )
+            )
+          }
+
+          if (ev.event_type !== 'heartbeat' && ev.event_type !== 'response_token') {
+            const stepKey = `${ev.step || ev.event_type}`
+            setLiveSteps((prev) => {
+              const existingIdx = prev.findIndex((s) => s.id === stepKey)
+              const entry = {
+                id: stepKey,
+                label: ev.message || ev.step || ev.event_type,
+                module: ev.module || null,
+                status: ev.status || 'running',
+                duration: ev.duration_seconds,
+              }
+              if (existingIdx >= 0) {
+                const copy = [...prev]
+                copy[existingIdx] = entry
+                return copy
+              }
+              return [...prev, entry]
+            })
+          }
+        },
       })
-
-      if (res.session_id) {
-        setSessionId(res.session_id)
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: 'assistant',
-          text: res.reply || 'Réponse reçue.',
-          sources: res.sources || [],
-          tools: res.tool_calls_used || [],
-          status: res.status || 'completed',
-          latency: res.latency_seconds,
-          model: res.model,
-        },
-      ])
     } catch (err) {
-      if (err instanceof ApiNotReadyError) {
-        setApiNotice(err)
+      if (err?.name === 'AbortError') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  streaming: false,
+                  text: streamedText || 'Requête annulée par l’utilisateur.',
+                }
+              : m
+          )
+        )
+      } else {
+        if (err instanceof ApiNotReadyError) setApiNotice(err)
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  streaming: false,
+                  isError: true,
+                  text: `Erreur lors de l’appel à l’assistant backend : ${err.message}`,
+                }
+              : m
+          )
+        )
       }
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err_${Date.now()}`,
-          role: 'assistant',
-          isError: true,
-          text: `Erreur lors de l’appel à l’assistant backend : ${err.message}`,
-        },
-      ])
     } finally {
+      streamAbortRef.current = null
       setSending(false)
     }
   }
@@ -685,6 +812,70 @@ export default function Assistant() {
                 </div>
               )}
 
+              {Array.isArray(m.explanations) && m.explanations.length > 0 && (
+                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {m.explanations.map((ex, idx) => (
+                    <div
+                      key={`${ex.entity_id}-${ex.source_tool}-${idx}`}
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '8px 10px',
+                        background: 'var(--bg-subtle, rgba(0,0,0,0.02))',
+                        fontSize: 12,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <strong>{ex.entity_id}</strong>
+                        <StatusBadge variant="neutral">
+                          {ex.score_type}
+                          {ex.score_value !== null && ex.score_value !== undefined
+                            ? ` : ${ex.score_value}${ex.score_scale ? ` (${ex.score_scale})` : ''}`
+                            : ''}
+                        </StatusBadge>
+                      </div>
+                      {Array.isArray(ex.criteria) && ex.criteria.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          {ex.criteria.map((cr) => (
+                            <div key={cr.label} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ minWidth: 110 }}>{cr.label}</span>
+                              <div style={{ flex: 1, height: 6, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    width: `${Math.min(100, Math.max(0, (cr.value / (cr.scale_max || 1)) * 100))}%`,
+                                    height: '100%',
+                                    background: '#3b82f6',
+                                  }}
+                                />
+                              </div>
+                              <span>{cr.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {Array.isArray(ex.verified_strengths) && ex.verified_strengths.length > 0 && (
+                        <div style={{ color: '#166534' }}>
+                          Points vérifiés : {ex.verified_strengths.join(', ')}
+                        </div>
+                      )}
+                      {Array.isArray(ex.confirmed_missing) && ex.confirmed_missing.length > 0 && (
+                        <div style={{ color: '#991b1b' }}>
+                          Manquants confirmés : {ex.confirmed_missing.join(', ')}
+                        </div>
+                      )}
+                      {Array.isArray(ex.unavailable_fields) && ex.unavailable_fields.length > 0 && (
+                        <div style={{ color: 'var(--text-muted)' }}>
+                          Non renseignés / à vérifier : {ex.unavailable_fields.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {(m.role === 'assistant' && m.id !== 'welcome') && (
                 <div className="toolbar" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {m.tools &&
@@ -703,6 +894,49 @@ export default function Assistant() {
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       {m.latency.toFixed(2)} s
                     </span>
+                  )}
+                  {!m.isError && !m.streaming && sessionId && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <button
+                        type="button"
+                        className={feedbackMap[m.id]?.helpful === true ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        style={{ padding: '2px 7px', fontSize: 11 }}
+                        onClick={() => handleSendFeedback(m, true, null)}
+                        title="Réponse utile"
+                        aria-label="Réponse utile"
+                      >
+                        <ThumbsUp size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className={feedbackMap[m.id]?.helpful === false ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                        style={{ padding: '2px 7px', fontSize: 11 }}
+                        onClick={() => handleSendFeedback(m, false, feedbackMap[m.id]?.category || 'other')}
+                        title="Réponse non utile"
+                        aria-label="Réponse non utile"
+                      >
+                        <ThumbsDown size={11} />
+                      </button>
+                      {feedbackMap[m.id]?.helpful === false && (
+                        <select
+                          value={feedbackMap[m.id]?.category || 'other'}
+                          onChange={(e) => handleSendFeedback(m, false, e.target.value)}
+                          aria-label="Catégorie du problème"
+                          style={{ fontSize: 11, padding: '2px 4px', borderRadius: 4, border: '1px solid var(--border)' }}
+                        >
+                          <option value="wrong_tool">Mauvais outil</option>
+                          <option value="incorrect_result">Résultat incorrect</option>
+                          <option value="incomplete_response">Incomplète</option>
+                          <option value="too_slow">Trop lente</option>
+                          <option value="context_misunderstood">Contexte mal compris</option>
+                          <option value="missing_source">Source manquante</option>
+                          <option value="other">Autre</option>
+                        </select>
+                      )}
+                      {feedbackMap[m.id]?.saved && (
+                        <span style={{ fontSize: 10.5, color: '#166534' }}>Enregistré</span>
+                      )}
+                    </div>
                   )}
                   {speechSupported && !m.isError && (
                     <button
@@ -936,8 +1170,48 @@ export default function Assistant() {
             <Send size={15} />
             Envoyer
           </button>
+          {sending && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={cancelActiveStream}
+              title="Annuler la génération en cours"
+              aria-label="Annuler la génération"
+            >
+              <X size={15} />
+              Annuler
+            </button>
+          )}
         </form>
       </section>
+
+      {liveSteps.length > 0 && (
+        <section
+          className="card"
+          style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}
+          aria-label="Suivi temps réel de l'agent"
+        >
+          <strong style={{ fontSize: 12.5 }}>Suivi d’exécution en direct (Live Agent Tracking)</strong>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {liveSteps.map((s) => (
+              <StatusBadge
+                key={s.id}
+                variant={
+                  s.status === 'completed'
+                    ? 'sage'
+                    : s.status === 'running'
+                      ? 'neutral'
+                      : 'coral'
+                }
+              >
+                {s.module ? `${s.module} · ` : ''}
+                {s.label}
+                {typeof s.duration === 'number' ? ` (${s.duration} s)` : ''}
+              </StatusBadge>
+            ))}
+          </div>
+        </section>
+      )}
 
       {apiNotice && (
         <BackendContractNotice

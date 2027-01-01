@@ -42,3 +42,7 @@ Thumbs.db
 /mlflow.db-*
 /mlruns/
 /mlartifacts/
+
+# C5 Advanced HR Copilot local runtime stores
+models/hr_docs_rag/
+data/assistant_feedback.db
