@@ -270,7 +270,7 @@ def build_teammate_http_adapters(
                 )
                 if s["id"]
             ],
-            timeout=timeout,
+            timeout=max(timeout, 120.0),
             http_client=http_client,
         ),
         "recommend_candidates": HttpToolAdapter(
@@ -284,7 +284,7 @@ def build_teammate_http_adapters(
                 for r in d.get("recommendations", [])
                 if isinstance(r, dict) and r.get("candidate_id")
             ],
-            timeout=timeout,
+            timeout=max(timeout, 180.0),
             http_client=http_client,
         ),
         "generate_interview": HttpToolAdapter(
@@ -295,10 +295,23 @@ def build_teammate_http_adapters(
             body_builder=lambda a: {
                 "job_id": a["job_id"],
                 "candidate_id": a["candidate_id"],
-                "number_of_questions": a["number_of_questions"],
-                "interview_type": "technique",
+                "question_count": min(
+                    (5, 10, 15),
+                    key=lambda v: abs(v - int(a.get("number_of_questions", 5))),
+                ),
+                "interview_type": "technical",
+                "language": "fr",
             },
-            timeout=timeout,
+            source_extractor=lambda d: [
+                s
+                for s in (
+                    {"type": "interview", "id": str(d.get("interview_id", ""))},
+                    {"type": "candidate", "id": str(d.get("candidate_id", ""))},
+                    {"type": "job", "id": str(d.get("job_id", ""))},
+                )
+                if s["id"]
+            ],
+            timeout=max(timeout, 120.0),
             http_client=http_client,
         ),
         "get_recruitment_status": HttpToolAdapter(
