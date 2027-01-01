@@ -17,3 +17,5 @@ psycopg[binary]
 python-dotenv
 spacy
 httpx
+pypdf
+python-docx

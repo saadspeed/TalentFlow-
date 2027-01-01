@@ -15,6 +15,10 @@ from src.hardware.profiles import (
     PerformanceProfile,
     resolve_performance_config,
 )
+from src.hardware.runtime import (
+    RuntimePerformanceManager,
+    get_runtime_performance_manager,
+)
 
 __all__ = [
     "AdaptivePerformanceConfig",
@@ -25,7 +29,9 @@ __all__ = [
     "MemoryInfo",
     "OllamaRuntimeInfo",
     "PerformanceProfile",
+    "RuntimePerformanceManager",
     "detect_hardware",
+    "get_runtime_performance_manager",
     "inspect_ollama_runtime",
     "resolve_performance_config",
 ]

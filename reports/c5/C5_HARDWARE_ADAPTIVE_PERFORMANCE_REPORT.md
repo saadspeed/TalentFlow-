@@ -3,14 +3,14 @@
 > **Date** : 1er janvier 2027  
 > **Branche** : `integration/c5-final` (base `d7aa2c1`)  
 > **Modèle LLM conservé** : `llama3.1:8b` (`Q4_K_M`, Ollama `0.40.26`)  
-> **MLflow Experiment** : `TalentFlow-C5-Hardware-Performance` (Run ID : **`4f6933763bc9447ca382c8abe1b9a51b`**)
+> **MLflow Experiment** : `TalentFlow-C5-Hardware-Performance` (Run ID réel : **`0388087e51f34205bcd89eedaf3240c1`** — `INFERENCE_EXECUTED=True`)
 
 ---
 
 ## 1. Architecture avant / après
 
 - **Avant** : paramètres figés pour le PC d'Aymane (`num_thread=6`, `num_ctx=2048`, `keep_alive=15m`, `cpu_threads=4`, Vite proxy `240 s < HTTP 300 s < agent 360 s`).
-- **Après** : module centralisé [src/hardware/](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/src/hardware/) détectant réellement CPU, RAM, GPU/VRAM, PyTorch CUDA/MPS, Docker et le runtime Ollama (`/api/version` + `/api/ps`), exposant 4 profils (`AUTO`, `ECO`, `BALANCED`, `PERFORMANCE`) avec **marge stricte des timeouts** (`300 s < 320 s < 360 s < 390 s`).
+- **Après** : module centralisé [src/hardware/](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/src/hardware/) (dont `runtime.py`) détectant réellement CPU, RAM, GPU/VRAM, PyTorch CUDA/MPS, Docker et le runtime Ollama (`/api/version` + `/api/ps`), exposant 4 profils (`AUTO`, `ECO`, `BALANCED`, `PERFORMANCE`) avec **marge stricte des timeouts** (`BALANCED`: `300 s < 320 s < 360 s < 450 s`, `ECO`: `360 s < 380 s < 420 s < 450 s`).
 
 ---
 

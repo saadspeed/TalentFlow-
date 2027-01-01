@@ -21,6 +21,11 @@ from langgraph.graph import END, StateGraph
 from mlops.tracking import TrackingManager, get_tracking_manager
 from src.assistant.adapters.registry import AdapterRegistry, create_default_registry
 from src.assistant.config import AssistantConfig, config as default_config
+from src.assistant.documents.context_manager import (
+    DocumentContextInput,
+    PreparedDocumentContext,
+    prepare_document_context,
+)
 from src.assistant.entities import CANDIDATE_ID_RE, resolve_entities
 from src.assistant.guardrails import (
     authorize_tool_call,
@@ -142,6 +147,7 @@ class TalentFlowAgent:
         self.fast_path_greetings = fast_path_greetings
         self.fast_path_factual_read = fast_path_factual_read
         self.agent_timeout_seconds = agent_timeout_seconds or self.config.timeout
+        self.interview_timeout_seconds = max(self.agent_timeout_seconds, 360.0)
         self.bound_model = self.llm_manager.get_model().bind_tools(get_tool_schemas())
         self.max_inferences = self.config.max_tool_calls + 2
         self.graph = self._build_graph()
@@ -806,13 +812,29 @@ class TalentFlowAgent:
         conversation_id: str | None = None,
         active_candidate_id: str | None = None,
         active_job_id: str | None = None,
+        document_context: DocumentContextInput | dict[str, Any] | None = None,
     ) -> AgentResponse:
         """Execute one conversational turn through the LangGraph StateGraph."""
         if not message or not message.strip():
             raise ValueError("User message cannot be empty.")
 
+        prepared_doc: PreparedDocumentContext | None = None
+        llm_message = message.strip()
+        if document_context is not None:
+            doc_input = (
+                document_context
+                if isinstance(document_context, DocumentContextInput)
+                else DocumentContextInput.model_validate(document_context)
+            )
+            prepared_doc = prepare_document_context(
+                doc_input,
+                user_query=llm_message,
+                num_ctx=self.config.num_ctx,
+            )
+            llm_message = f"{llm_message}\n\n{prepared_doc.prompt_block}"
+
         lc_messages = _to_langchain_messages(
-            message=message.strip(),
+            message=llm_message,
             history=history,
             max_history=self.config.max_history_messages,
         )
@@ -829,7 +851,10 @@ class TalentFlowAgent:
         lower_msg = message.lower()
         effective_timeout = self.agent_timeout_seconds
         if any(tok in lower_msg for tok in ("entretien", "interview", "questions d'entretien")):
-            effective_timeout = max(self.agent_timeout_seconds, 360.0)
+            effective_timeout = max(
+                self.agent_timeout_seconds,
+                getattr(self, "interview_timeout_seconds", 360.0),
+            )
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(self.graph.invoke, initial_state)
         try:

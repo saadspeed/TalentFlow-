@@ -29,6 +29,13 @@ from src.assistant.audio import (
     TranscriptionResult,
 )
 from src.assistant.config import config as assistant_config
+from src.assistant.documents import (
+    DocumentContextInput,
+    DocumentEngineUnavailableError,
+    DocumentExtractionResult,
+    DocumentValidationError,
+    LocalDocumentExtractor,
+)
 from src.assistant.vision import (
     ImageValidationError,
     LocalImageOCR,
@@ -125,6 +132,7 @@ class AssistantChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[ChatHistoryItem] = Field(default_factory=list, max_length=20)
     session_id: str | None = Field(default=None, min_length=1, max_length=64)
+    document_context: DocumentContextInput | None = None
 
 
 class AssistantChatResponse(BaseModel):
@@ -189,6 +197,11 @@ def get_audio_transcriber() -> LocalAudioTranscriber:
 @lru_cache(maxsize=1)
 def get_image_ocr() -> LocalImageOCR:
     return LocalImageOCR()
+
+
+@lru_cache(maxsize=1)
+def get_document_extractor() -> LocalDocumentExtractor:
+    return LocalDocumentExtractor(image_ocr=get_image_ocr())
 
 
 # ---------------------------------------------------------------------------
@@ -304,6 +317,7 @@ def assistant_chat(
             conversation_id=session_record.session_id if session_record else payload.session_id,
             active_candidate_id=prior_candidate_id,
             active_job_id=prior_job_id,
+            document_context=payload.document_context,
         )
     finally:
         _inference_semaphore.release()
@@ -348,7 +362,11 @@ def assistant_chat(
 
     return AssistantChatResponse(
         reply=agent_res.reply,
-        sources=agent_res.sources,
+        sources=(
+            [*agent_res.sources, {"type": "document", "id": payload.document_context.filename}]
+            if payload.document_context is not None
+            else agent_res.sources
+        ),
         session_id=session_id,
         status=agent_res.status,
         active_candidate_id=agent_res.active_candidate_id,
@@ -558,6 +576,97 @@ async def extract_assistant_image_text(
     return result
 
 
+_ALLOWED_DOCUMENT_MIME_TYPES = {
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "text/plain",
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "application/octet-stream",
+    "",
+}
+
+
+@router.post("/document/extract", response_model=DocumentExtractionResult)
+async def extract_assistant_document_text(
+    file: UploadFile = File(...),
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    extractor: LocalDocumentExtractor = Depends(get_document_extractor),
+    tracker: TrackingManager = Depends(get_tracker),
+) -> DocumentExtractionResult:
+    """Extract text locally from PDF (text/scanned), DOCX, TXT, or image files."""
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in _ALLOWED_DOCUMENT_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Type MIME non supporté '{content_type}'. "
+                "Formats autorisés : PDF, DOCX, TXT, PNG, JPEG, WEBP."
+            ),
+        )
+
+    raw_bytes = await file.read(extractor.config.max_file_bytes + 1)
+    if len(raw_bytes) > extractor.config.max_file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                f"Le document dépasse la taille maximale de "
+                f"{extractor.config.max_file_bytes} octets."
+            ),
+        )
+
+    acquired = _inference_semaphore.acquire(timeout=CONCURRENCY_WAIT_SECONDS)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Inference queue is busy. Please retry shortly.",
+        )
+
+    try:
+        result = extractor.extract_bytes(
+            data=raw_bytes,
+            filename=file.filename or "document.pdf",
+        )
+    except DocumentValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except DocumentEngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    finally:
+        _inference_semaphore.release()
+
+    # Privacy-safe MLflow tracking (ZERO raw document binaries or extracted text logged)
+    tracker.log_module_experiment(
+        module="documents",
+        model_name=result.extraction_method,
+        model_version=result.document_type,
+        metrics={
+            "doc_extraction_latency_seconds": result.latency_seconds,
+            "doc_page_count": float(result.page_count),
+            "doc_ocr_pages_count": float(result.ocr_pages_count),
+            "doc_table_count": float(result.table_count),
+            "doc_size_bytes": float(result.size_bytes),
+            "doc_char_count": float(result.char_count),
+            "doc_estimated_tokens": float(result.estimated_tokens),
+            "doc_injection_sanitized_count": float(result.injection_patterns_sanitized),
+            "doc_success_rate": 1.0,
+        },
+        hyperparameters={
+            "document_type": result.document_type,
+            "extraction_method": result.extraction_method,
+        },
+        run_name=f"doc-{result.document_type}",
+    )
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Hardware-Aware Performance Endpoints (Phase 2, 3 & 6)
 # ---------------------------------------------------------------------------
@@ -574,31 +683,78 @@ def get_assistant_hardware(
     agent: TalentFlowAgent = Depends(get_assistant_agent),
 ) -> dict[str, Any]:
     """Return real detected hardware, Ollama runtime split, and active adaptive profile."""
-    from src.hardware import detect_hardware, resolve_performance_config
+    from src.hardware import get_runtime_performance_manager
 
-    snapshot = detect_hardware(ollama_base_url=agent.config.base_url, include_ollama=True)
-    perf = resolve_performance_config(snapshot)
+    runtime = get_runtime_performance_manager()
+    snapshot = runtime.get_snapshot(
+        ollama_base_url=agent.config.base_url,
+        refresh=True,
+        include_ollama=True,
+    )
+    perf = runtime.get_active_config(
+        ollama_base_url=agent.config.base_url,
+        refresh_hardware=False,
+    )
     return {
         "hardware": snapshot.model_dump(),
         "performance": perf.model_dump(),
+        "runtime_options": runtime.get_ollama_options(perf),
         "active_model": agent.config.model_name,
+        "agent_config": {
+            "num_thread": agent.config.num_thread,
+            "num_ctx": agent.config.num_ctx,
+            "num_predict": agent.config.num_predict,
+            "keep_alive": agent.config.keep_alive,
+            "timeout": agent.config.timeout,
+            "agent_timeout_seconds": agent.agent_timeout_seconds,
+        },
     }
 
 
 @router.put("/hardware/profile")
 def update_assistant_hardware_profile(
     payload: HardwareProfileUpdateRequest,
+    authorization: str | None = Header(default=None, alias="Authorization"),
     recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
     agent: TalentFlowAgent = Depends(get_assistant_agent),
+    transcriber: LocalAudioTranscriber = Depends(get_audio_transcriber),
 ) -> dict[str, Any]:
-    """Update the active adaptive performance profile (authenticated users only)."""
-    from src.hardware import detect_hardware, resolve_performance_config
+    """Live-apply an adaptive performance profile to running agent & services."""
+    admin_token = os.getenv("ASSISTANT_ADMIN_TOKEN", "").strip()
+    env = os.getenv("MLOPS_ENVIRONMENT", mlops_config.environment).strip().lower()
+    if admin_token:
+        bearer = (authorization or "").strip()
+        if bearer != f"Bearer {admin_token}":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin authorization required to change shared server hardware profile.",
+            )
+    elif env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ASSISTANT_ADMIN_TOKEN must be configured to change hardware profile in production.",
+        )
 
-    os.environ["TALENTFLOW_PERFORMANCE_PROFILE"] = payload.profile
-    snapshot = detect_hardware(ollama_base_url=agent.config.base_url, include_ollama=True)
-    perf = resolve_performance_config(snapshot, requested_profile=payload.profile)
+    from src.hardware import get_runtime_performance_manager
+
+    runtime = get_runtime_performance_manager()
+    snapshot, perf, applied = runtime.apply_profile(
+        payload.profile,
+        ollama_base_url=agent.config.base_url,
+        agent=agent,
+        transcriber=transcriber,
+    )
     return {
         "updated_by": recruiter.user_id,
         "performance": perf.model_dump(),
         "hardware": snapshot.model_dump(),
+        "applied_targets": applied,
+        "active_agent_config": {
+            "num_thread": agent.config.num_thread,
+            "num_ctx": agent.config.num_ctx,
+            "num_predict": agent.config.num_predict,
+            "keep_alive": agent.config.keep_alive,
+            "timeout": agent.config.timeout,
+            "agent_timeout_seconds": agent.agent_timeout_seconds,
+        },
     }

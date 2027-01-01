@@ -330,10 +330,13 @@ export function checkInterviewsLLMHealth() {
   return requestJson('/api/interviews/health')
 }
 
-export function askHrAssistant({ message, history = [], sessionId = null }) {
+export function askHrAssistant({ message, history = [], sessionId = null, documentContext = null }) {
   const payload = { message, history }
   if (sessionId) {
     payload.session_id = sessionId
+  }
+  if (documentContext) {
+    payload.document_context = documentContext
   }
   return callFutureEndpoint({
     endpoint: '/api/assistant/chat',
@@ -343,6 +346,7 @@ export function askHrAssistant({ message, history = [], sessionId = null }) {
       message: 'Donne-moi les détails de job_00001.',
       history: [],
       session_id: null,
+      document_context: null,
     },
     expectedResponse: {
       reply: 'Voici les informations vérifiées...',
@@ -377,6 +381,29 @@ export async function transcribeAssistantAudio(audioBlob, filename = 'recording.
   }
 
   const response = await fetch('/api/assistant/audio/transcribe', {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let detail = `Erreur HTTP ${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = body.detail
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const err = new Error(detail)
+    err.status = response.status
+    throw err
+  }
+  return response.json()
+}
+
+export async function extractAssistantDocumentText(docFile) {
+  const form = new FormData()
+  form.append('file', docFile, docFile.name || 'document.pdf')
+
+  const response = await fetch('/api/assistant/document/extract', {
     method: 'POST',
     body: form,
   })

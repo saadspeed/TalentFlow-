@@ -40,6 +40,7 @@ class AudioEngineUnavailableError(RuntimeError):
 @dataclass(frozen=True)
 class AudioConfig:
     model_size: str = field(default_factory=lambda: os.getenv("AUDIO_WHISPER_MODEL", "base"))
+    device: str = field(default_factory=lambda: os.getenv("AUDIO_DEVICE", "cpu"))
     compute_type: str = field(default_factory=lambda: os.getenv("AUDIO_COMPUTE_TYPE", "int8"))
     cpu_threads: int = field(default_factory=lambda: int(os.getenv("AUDIO_CPU_THREADS", "4")))
     max_file_bytes: int = field(
@@ -185,7 +186,7 @@ class LocalAudioTranscriber:
 
         self._model = WhisperModel(
             self.config.model_size,
-            device="cpu",
+            device=self.config.device,
             compute_type=self.config.compute_type,
             cpu_threads=self.config.cpu_threads,
         )

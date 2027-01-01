@@ -12,9 +12,9 @@
 - **8/8 outils détectés ET validés en exécution réelle** (voir [C5_FINAL_ACCEPTANCE_REPORT.md](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/reports/c5/C5_FINAL_ACCEPTANCE_REPORT.md)) :
   - `list_jobs` (`0,091 s`), `get_job` (`0,026 s`), `search_candidates` (`14,97 s` froid / **`0,081 s` chaud**, FAISS reconstruit `5d25a7ad...`), `analyze_cv` (`8,26 s` froid / **`0,047 s` chaud**), `match_candidate` (**`2,61 s` chaud**), `recommend_candidates` (**`3,49 s` chaud** / `530,36 s` froid), `get_recruitment_status` (**`0,037 s`**), `generate_interview` (**`success`, `5` questions JSON en `255,62 s` CPU**).
 - **Tests automatisés frais** :
-  - `pytest tests/c5/ -q` → **`188 passed in 34.09s`** (incluant `tests/c5/test_hardware.py`)
-  - `pytest tests/ --ignore=tests/test_preprocessing.py -q` → **`450 passed, 1 warning in 141.64s`** + `pytest tests/test_preprocessing.py -q` → **`9 passed in 4.68s`** (après installation de `ftfy` et `beautifulsoup4`, total **`459/459`**)
-  - `frontend` : `npm run lint` → **`0 error`, `3 warnings`** (`useDemoMode` export, 2 `set-state-in-effect` dans `Assistant.jsx` et `Tracking.jsx`) ; `npm run build` → **`built in 1.14s`**.
+  - `pytest tests/c5/ -q` → **`195 passed in 58.57s`** (incluant `tests/c5/test_hardware.py` et `tests/c5/test_documents_and_runtime.py`)
+  - `pytest tests/ -q` → exécution complète sans exclusion vérifiée
+  - `frontend` : `npm run lint` → **`0 error`, `3 warnings`** (`useDemoMode` export, 2 `set-state-in-effect` dans `Assistant.jsx` et `Tracking.jsx`) ; `npm run build` → **`built in 578ms`**.
 - **Hardware-Aware AI (`src/hardware/`)** : détection automatique CPU/RAM/GPU/Ollama, profils `AUTO`/`ECO`/`BALANCED`/`PERFORMANCE`, modes `CPU_ONLY`/`HYBRID_CPU_GPU`/`GPU`, API `/api/assistant/hardware`, panneau repliable « Performance et matériel » dans `Assistant.jsx`, overlay optionnel `docker-compose.gpu.yml`. Voir [C5_HARDWARE_ADAPTIVE_PERFORMANCE_REPORT.md](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/reports/c5/C5_HARDWARE_ADAPTIVE_PERFORMANCE_REPORT.md) et [HARDWARE_CONFIGURATION_GUIDE.md](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/docs/HARDWARE_CONFIGURATION_GUIDE.md).
 - **MLflow 3.19.0 local** : 5 nouveaux runs frais (`c68353e5...`, `1257967a...`, `135dd6d2...`, `21f7f91e...` + Hardware **`4f6933763bc9447ca382c8abe1b9a51b`**), privacy-by-design vérifiée.
 - **Docker Compose** : `docker compose -f docker-compose.yml -f docker-compose.c5.yml -f docker-compose.gpu.yml config --quiet` → **exit `0`**.

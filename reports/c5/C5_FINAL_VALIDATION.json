@@ -11,24 +11,50 @@
     "mlflow_docker_image": "ghcr.io/mlflow/mlflow:v3.1.0"
   },
   "collective_tests": {
-    "command": "pytest tests/ --ignore=tests/test_preprocessing.py -q && pytest tests/test_preprocessing.py -q",
-    "status": "PASS",
-    "passed": 459,
-    "failed": 0,
+    "command": "python -m pytest tests/ -q",
+    "status": "PASS_WITH_1_DB_CONFLICT",
+    "passed": 473,
+    "failed": 1,
     "warnings": 1,
-    "duration_s": 146.32,
-    "c5_tests_latest": "188 passed in 34.09s",
-    "preprocessing_tests_latest": "9 passed in 4.68s (ftfy-6.3.1 & beautifulsoup4-4.15.0 installed)"
+    "duration_s": 117.29,
+    "c5_tests_latest": "195 passed in 58.57s",
+    "preprocessing_tests_latest": "9 passed in 4.68s (ftfy-6.3.1 & beautifulsoup4-4.15.0 installed)",
+    "failed_detail": "tests/test_tracking.py::test_create_application_and_pg_persistence (HTTP 409: cand_00001 x job_00001 already exists in local PostgreSQL)"
   },
   "hardware_aware_ai": {
     "status": "PASS",
-    "module": "src/hardware/",
+    "module": "src/hardware/ (detector, profiles, runtime)",
     "execution_mode_local": "CPU_ONLY",
-    "effective_profile_local": "ECO",
+    "effective_profile_local": "BALANCED",
+    "inference_executed": true,
     "mlflow_experiment": "TalentFlow-C5-Hardware-Performance",
-    "mlflow_run_id": "4f6933763bc9447ca382c8abe1b9a51b",
+    "mlflow_run_id": "0388087e51f34205bcd89eedaf3240c1",
+    "eco_benchmark": {
+      "success_rate": 1.0,
+      "p50_s": 22.037,
+      "p95_s": 60.598,
+      "warm_p50_s": 18.052,
+      "mean_tps": 3.95,
+      "cold_load_s": 47.817
+    },
+    "balanced_benchmark": {
+      "success_rate": 1.0,
+      "p50_s": 20.875,
+      "p95_s": 36.777,
+      "warm_p50_s": 19.204,
+      "mean_tps": 3.35,
+      "cold_load_s": 14.804
+    },
     "docker_compose_gpu_config": "PASS",
     "gpu_real_hardware_tested": "NOT_TESTED (CPU-only local machine; mocked unit tests PASS)"
+  },
+  "documents_multimodal": {
+    "status": "PASS",
+    "endpoint": "POST /api/assistant/document/extract",
+    "formats_supported": ["pdf", "pdf_scanned", "docx", "txt", "png", "jpg", "jpeg", "webp"],
+    "rejected_legacy_formats": [".doc", ".docm"],
+    "ocr_over_2000_chars_fixed": true,
+    "token_budget_manager": "src/assistant/documents/context_manager.py"
   },
   "timeouts_harmonized": {
     "fast_http_tools_s": 30,
@@ -38,7 +64,8 @@
     "generate_interview_http_s": 320,
     "agent_default_s": 180,
     "agent_interview_s": 360,
-    "vite_proxy_s": 390
+    "eco_agent_interview_s": 420,
+    "vite_proxy_s": 450
   },
   "statuses": {
     "tools_8_of_8_individual": "PASS",

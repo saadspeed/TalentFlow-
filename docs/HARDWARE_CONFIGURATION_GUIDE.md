@@ -27,7 +27,8 @@
 
 **Chaîne stricte des timeouts** (toujours respectée) :
 `Ollama (interview) < HTTP adapter (+20 s) < LangGraph agent (+40 s) < Proxy Vite (+30 s)`
-- Exemple `BALANCED` : `300 s < 320 s < 360 s < 390 s`.
+- Exemple `BALANCED` : `300 s < 320 s < 360 s < 450 s` (Proxy Vite `450000 ms`).
+- Exemple `ECO` : `360 s < 380 s < 420 s < 450 s` (Proxy Vite `450000 ms`).
 
 ---
 

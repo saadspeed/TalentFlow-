@@ -4,8 +4,8 @@ import {
   Bot,
   Cpu,
   FileText,
-  ImagePlus,
   Mic,
+  Paperclip,
   RefreshCw,
   RotateCcw,
   Send,
@@ -23,7 +23,7 @@ import { useDemoMode } from '../contexts/DemoModeContext'
 import {
   ApiNotReadyError,
   askHrAssistant,
-  extractAssistantImageText,
+  extractAssistantDocumentText,
   fetchAssistantHardware,
   fetchAssistantHealth,
   transcribeAssistantAudio,
@@ -37,9 +37,17 @@ const suggestedPrompts = [
   'Trouve trois développeurs Python, puis analyse le CV du premier candidat.',
 ]
 
-const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const ALLOWED_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp']
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const ALLOWED_DOC_MIMES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+])
+const ALLOWED_DOC_EXTS = ['.pdf', '.docx', '.txt', '.png', '.jpg', '.jpeg', '.webp']
+const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp']
+const MAX_DOC_BYTES = 10 * 1024 * 1024
 
 const WELCOME_MESSAGE = {
   id: 'welcome',
@@ -158,22 +166,30 @@ export default function Assistant() {
 
     setMediaNotice(null)
     const lowerName = (file.name || '').toLowerCase()
-    const validExt = ALLOWED_IMAGE_EXTS.some((ext) => lowerName.endsWith(ext))
-    const validMime = !file.type || ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase())
+    if (lowerName.endsWith('.doc') || lowerName.endsWith('.docm')) {
+      setMediaNotice({
+        type: 'error',
+        text: 'Les anciens fichiers .doc et les fichiers à macros .docm ne sont pas supportés. Convertissez-les en .docx ou .pdf.',
+      })
+      event.target.value = ''
+      return
+    }
+    const validExt = ALLOWED_DOC_EXTS.some((ext) => lowerName.endsWith(ext))
+    const validMime = !file.type || ALLOWED_DOC_MIMES.has(file.type.toLowerCase())
 
     if (!validExt || !validMime) {
       setMediaNotice({
         type: 'error',
-        text: 'Format image non supporté. Formats autorisés : PNG, JPG, JPEG, WEBP.',
+        text: 'Format non supporté. Formats autorisés : PDF, DOCX, TXT, PNG, JPG, JPEG, WEBP.',
       })
       event.target.value = ''
       return
     }
 
-    if (file.size > MAX_IMAGE_BYTES) {
+    if (file.size > MAX_DOC_BYTES) {
       setMediaNotice({
         type: 'error',
-        text: 'Image trop volumineuse (maximum 8 Mo).',
+        text: 'Fichier trop volumineux (maximum 10 Mo).',
       })
       event.target.value = ''
       return
@@ -183,10 +199,12 @@ export default function Assistant() {
       URL.revokeObjectURL(selectedImage.previewUrl)
     }
 
-    const previewUrl = URL.createObjectURL(file)
+    const isImg = IMAGE_EXTS.some((ext) => lowerName.endsWith(ext))
+    const previewUrl = isImg ? URL.createObjectURL(file) : null
     setSelectedImage({
       file,
       previewUrl,
+      isImage: isImg,
       name: file.name,
       sizeBytes: file.size,
     })
@@ -195,25 +213,27 @@ export default function Assistant() {
     setExtractingImage(true)
 
     try {
-      const res = await extractAssistantImageText(file)
+      const res = await extractAssistantDocumentText(file)
       setOcrResult(res)
       const extracted = (res.sanitized_text || '').trim()
       setOcrEditableText(extracted)
       if (!extracted) {
         setMediaNotice({
           type: 'info',
-          text: 'Aucun texte détecté dans cette image par Tesseract OCR. Llama 3.1 8B étant un modèle textuel, il ne peut pas analyser visuellement une image sans texte.',
+          text: 'Aucun texte détecté dans ce document. Llama 3.1 8B étant un modèle textuel, il ne peut pas analyser visuellement une image sans texte.',
         })
       } else {
+        const pageLabel = res.page_count > 1 ? `, ${res.page_count} pages` : ''
+        const warnLabel = res.warnings?.length ? ` · ${res.warnings[0]}` : ''
         setMediaNotice({
           type: 'info',
-          text: `Texte OCR extrait (${extracted.length} caractères, ${res.latency_seconds} s). Vous pouvez le corriger avant l’envoi.`,
+          text: `Texte extrait (${extracted.length} caractères${pageLabel}, ~${res.estimated_tokens} tokens, ${res.latency_seconds} s). Vous pouvez le corriger avant l’envoi.${warnLabel}`,
         })
       }
     } catch (err) {
       setMediaNotice({
         type: 'error',
-        text: `Extraction OCR impossible : ${err.message}`,
+        text: `Extraction impossible : ${err.message}`,
       })
     } finally {
       setExtractingImage(false)
@@ -400,14 +420,26 @@ export default function Assistant() {
       return
     }
 
-    const composedPayload = trimmedOcr
-      ? `${trimmed || 'Analyse les informations extraites de ce document :'}\n\n[Texte extrait par OCR local (${selectedImage?.name || 'image'})]\n${trimmedOcr}`
-      : trimmed
+    const userQuestion = trimmed || 'Analyse les informations extraites de ce document.'
+    const documentContext = trimmedOcr
+      ? {
+          filename: selectedImage?.name || 'document.txt',
+          document_type: ocrResult?.document_type || (selectedImage?.isImage ? 'image' : 'txt'),
+          extracted_text: trimmedOcr,
+          page_count: ocrResult?.page_count || 1,
+          extraction_method: ocrResult?.extraction_method || 'local',
+          metadata: {
+            size_bytes: selectedImage?.sizeBytes || 0,
+            ocr_pages_count: ocrResult?.ocr_pages_count || 0,
+            table_count: ocrResult?.table_count || 0,
+          },
+        }
+      : null
 
     const userMsg = {
       id: `u_${Date.now()}`,
       role: 'user',
-      text: trimmed || `Document image analysé (${selectedImage?.name || 'image'})`,
+      text: trimmed || `Document analysé (${selectedImage?.name || 'pièce jointe'})`,
       imageName: selectedImage?.name || null,
       ocrSnippet: trimmedOcr ? trimmedOcr.slice(0, 180) : null,
     }
@@ -425,9 +457,10 @@ export default function Assistant() {
 
     try {
       const res = await askHrAssistant({
-        message: composedPayload,
+        message: userQuestion,
         history: priorHistory,
         sessionId,
+        documentContext,
       })
 
       if (res.session_id) {
@@ -779,17 +812,34 @@ export default function Assistant() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img
-                src={selectedImage.previewUrl}
-                alt={selectedImage.name}
-                style={{
-                  width: 56,
-                  height: 56,
-                  objectFit: 'cover',
-                  borderRadius: 8,
-                  border: '1px solid var(--border)',
-                }}
-              />
+              {selectedImage.isImage && selectedImage.previewUrl ? (
+                <img
+                  src={selectedImage.previewUrl}
+                  alt={selectedImage.name}
+                  style={{
+                    width: 56,
+                    height: 56,
+                    objectFit: 'cover',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-card, #fff)',
+                  }}
+                >
+                  <FileText size={22} />
+                </div>
+              )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {selectedImage.name}
@@ -797,9 +847,9 @@ export default function Assistant() {
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {(selectedImage.sizeBytes / 1024).toFixed(1)} Ko ·{' '}
                   {extractingImage
-                    ? 'Extraction OCR en cours…'
+                    ? 'Extraction du texte en cours…'
                     : ocrResult
-                      ? `OCR terminé (${ocrResult.latency_seconds} s)`
+                      ? `Extrait (${ocrResult.document_type || 'doc'}, ${ocrResult.page_count || 1} p., ~${ocrResult.estimated_tokens || 0} tok, ${ocrResult.latency_seconds} s)`
                       : 'Prêt'}
                 </div>
               </div>
@@ -808,8 +858,8 @@ export default function Assistant() {
                 className="btn btn-secondary btn-sm"
                 onClick={clearSelectedImage}
                 disabled={extractingImage}
-                title="Supprimer l'image sélectionnée"
-                aria-label="Supprimer l'image"
+                title="Supprimer la pièce jointe"
+                aria-label="Supprimer la pièce jointe"
               >
                 <X size={13} /> Retirer
               </button>
@@ -839,10 +889,10 @@ export default function Assistant() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+            accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,image/png,image/jpeg,image/webp"
             style={{ display: 'none' }}
             onChange={handleImageSelected}
-            aria-label="Sélectionner une image"
+            aria-label="Joindre un document ou une image"
           />
 
           <button
@@ -850,10 +900,10 @@ export default function Assistant() {
             className="btn btn-secondary"
             onClick={() => fileInputRef.current?.click()}
             disabled={sending || extractingImage || recording || transcribing}
-            title="Joindre une image (PNG, JPG, JPEG, WEBP — OCR local)"
-            aria-label="Joindre une image"
+            title="Joindre un document ou une image (PDF, DOCX, TXT, PNG, JPG, JPEG, WEBP)"
+            aria-label="Joindre un document ou une image"
           >
-            <ImagePlus size={16} />
+            <Paperclip size={16} />
           </button>
 
           <button

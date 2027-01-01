@@ -86,6 +86,18 @@ PROPOSED_MODULE_METRICS: dict[str, set[str]] = {
         "ram_peak_mb",
         "total_scenarios",
     },
+    "documents": {
+        "doc_extraction_latency_seconds",
+        "doc_page_count",
+        "doc_ocr_pages_count",
+        "doc_table_count",
+        "doc_size_bytes",
+        "doc_char_count",
+        "doc_estimated_tokens",
+        "doc_truncated_ratio",
+        "doc_injection_sanitized_count",
+        "doc_success_rate",
+    },
     "hardware_performance": {
         "latency_seconds",
         "model_load_seconds",
