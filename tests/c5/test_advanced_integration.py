@@ -92,18 +92,14 @@ def test_entity_node_wires_planner_hitl_and_ordinal_memory():
     assert upd_ord["active_candidate_id"] == "cand_00202"
 
 
-def test_true_llm_stream_mode_emits_real_chunks_without_artificial_slicing():
+def test_no_double_llm_call_and_true_stream_when_needed():
     from src.assistant.config import AssistantConfig
 
+    # Case 1: _llm_node already returned a complete reply -> MUST NOT call stream() a second time
     fake_llm = MagicMock()
     fake_model = MagicMock()
     fake_model.bind_tools.return_value = fake_model
     fake_model.invoke.return_value = AIMessageChunk(content="Réponse complète")
-    fake_model.stream.return_value = iter([
-        AIMessageChunk(content="Bon"),
-        AIMessageChunk(content="jour "),
-        AIMessageChunk(content="recruteur !"),
-    ])
     fake_llm.get_model.return_value = fake_model
     fake_llm.model_name = "llama3.1:8b"
     fake_llm.config = AssistantConfig()
@@ -115,10 +111,33 @@ def test_true_llm_stream_mode_emits_real_chunks_without_artificial_slicing():
     )
     events = [ev for ev, _ in agent.invoke_stream("Explique brièvement ton rôle.")]
     token_events = [e for e in events if e.event_type == "response_token"]
-    assert [e.message for e in token_events] == ["Bon", "jour ", "recruteur !"]
-    assert all(e.generation_mode == "llm_stream" for e in token_events)
-    assert [e.seq for e in token_events] == sorted(e.seq for e in token_events)
-    fake_model.stream.assert_called_once()
+    assert [e.message for e in token_events] == ["Réponse complète"]
+    assert all(e.generation_mode == "llm_single_pass" for e in token_events)
+    fake_model.stream.assert_not_called()
+
+    # Case 2: No reply produced yet -> true ChatOllama.stream() executes
+    fake_model2 = MagicMock()
+    fake_model2.bind_tools.return_value = fake_model2
+    fake_model2.invoke.return_value = AIMessageChunk(content="")
+    fake_model2.stream.return_value = iter([
+        AIMessageChunk(content="Bon"),
+        AIMessageChunk(content="jour "),
+        AIMessageChunk(content="recruteur !"),
+    ])
+    fake_llm2 = MagicMock()
+    fake_llm2.get_model.return_value = fake_model2
+    fake_llm2.model_name = "llama3.1:8b"
+    fake_llm2.config = AssistantConfig()
+    agent2 = TalentFlowAgent(
+        llm_manager=fake_llm2,
+        adapter_registry=create_default_registry(internal_api_url=""),
+        fast_path_greetings=False,
+    )
+    events2 = [ev for ev, _ in agent2.invoke_stream("Explique brièvement ton rôle.")]
+    token_events2 = [e for e in events2 if e.event_type == "response_token"]
+    assert [e.message for e in token_events2] == ["Bon", "jour ", "recruteur !"]
+    assert all(e.generation_mode == "llm_stream" for e in token_events2)
+    fake_model2.stream.assert_called_once()
 
 
 def test_feedback_server_metadata_prevents_latency_spoofing(tmp_path: Path):

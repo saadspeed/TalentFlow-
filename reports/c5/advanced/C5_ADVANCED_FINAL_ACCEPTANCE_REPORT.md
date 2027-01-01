@@ -39,10 +39,17 @@
 
 ---
 
-## 3. Suite de tests C5
+## 3. Suite de tests C5 & preuves live vérifiées
 
-- **`pytest tests/c5/ -q`** : **`212 passed`** précédemment sur les tests existants + **`4 passed in 4.08s`** dans `tests/c5/test_advanced_integration.py` = **`216/216` tests C5 verts** (dont les 3 assertions historiques `8` → `9` outils mises à jour).
-- **Bugs réels découverts et corrigés par les tests d'intégration** :
-  1. `ToolResult(tool=...)` → `ToolResult(tool_name=...)` dans `src/assistant/adapters/rag_adapter.py`.
-  2. `build_execution_plan()` déplacé **avant** le retour précoce `clarification_needed` dans `_entity_resolution_node` pour que le workflow HITL `recommend_then_interview_hitl` pause proprement.
-  3. Appel `build_agent_system_prompt(language=...)` corrigé vers la vraie signature `(active_candidate_id=..., active_job_id=..., profile=...)` pour activer le **vrai `ChatOllama.stream()`** sans fallback.
+- **`python -m pytest tests/c5/ -q`** (1 seule exécution fraîche) : **`216 passed in 47.38s`**.
+- **Preuves live réelles via `http://localhost:5173` → FastAPI `8001` → PostgreSQL `5433` → MLflow `5000`** :
+  - **`GET /api/assistant/health`** : **`HTTP 200`**.
+  - **RAG RH (`/api/assistant/kb/*`)** : upload (`200`), déduplication SHA-256 (`200`), recherche Alice (`200`), isolation Bob (`DELETE` → **`404 Not Found`**), suppression Alice (`200`).
+  - **Streaming SSE (`POST /api/assistant/chat/stream`, `Bonjour`)** : **`HTTP 200`**, événements ordonnés `['request_started', 'planning_started', 'planning_completed', 'response_started', 'response_token', 'response_completed']`, `modes={'deterministic_formatter'}`, **MLflow Run ID : `434935bdebab4904859256fd8bf13e3e`**.
+  - **Feedback Loop (`/api/assistant/feedback`)** : positif (`200`, `is_update=False`, `total=1`) → négatif (`200`, `is_update=True`, `total=1`, `neg=1`, **zéro doublon**), isolation Bob (`total=0`), expérience MLflow **`TalentFlow-C5-User-Feedback`** créée en live (`12` expériences totales).
+- **Bugs réels découverts et corrigés pendant cette validation** :
+  1. **Double inférence LLM** dans `invoke_stream()` (`_llm_node` + `ChatOllama.stream()`) corrigée via `generation_mode="llm_single_pass"` (et exclusion des textes de fallback vides).
+  2. **`get_feedback_store().register_response(...)`** raccordé en fin de `/chat/stream` pour la traçabilité serveur des feedbacks.
+  3. **`ToolResult(tool_name=...)`** dans `rag_adapter.py`, ordre de `build_execution_plan()` avant `clarification_needed`, et signature `build_agent_system_prompt(...)`.
+- **Frontend** : `npm run lint` → **`0` erreur** (`3` warnings préexistants) ; `npm run build` → **`built in 864ms`**.
+- **Non exécutés (honnêtement `NOT TESTED`)** : clics manuels navigateur complets sur les 16 scénarios, benchmark complet `development.json` (70 scénarios CPU ~35–55 min), `test.json` (30 réservés), stack 5 conteneurs Docker isolés, GPU physique.

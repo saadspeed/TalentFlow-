@@ -528,6 +528,21 @@ async def assistant_chat_stream(
                     model_config=agent.config,
                     status_label=final_agent_res.status,
                 )
+                try:
+                    get_feedback_store().register_response(
+                        user_id=recruiter.user_id,
+                        session_id=session_record.session_id if session_record else final_agent_res.conversation_id,
+                        response_id=request_id,
+                        tool_used=(
+                            final_agent_res.tool_calls_used[0]
+                            if final_agent_res.tool_calls_used
+                            else None
+                        ),
+                        latency_seconds=round(perf_counter() - api_start, 3),
+                        model_name=final_agent_res.model,
+                    )
+                except Exception:
+                    pass
 
             reset_active_rag_user_id(rag_tok)
             _inference_semaphore.release()

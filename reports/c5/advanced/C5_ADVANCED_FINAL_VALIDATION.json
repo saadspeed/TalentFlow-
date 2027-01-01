@@ -19,8 +19,15 @@
     "xai_document_retrieval_cards": true
   },
   "checks": {
+    "pytest_c5_fresh": "216 passed in 47.38s",
+    "live_rag_isolation": "PASS (Bob DELETE -> 404, Alice DELETE -> 200)",
+    "live_sse_greeting": "PASS (HTTP 200, ordered events, deterministic_formatter)",
+    "live_feedback_upsert_isolation": "PASS (is_update=True, total=1, Bob total=0)",
+    "mlflow_live_experiments": 12,
+    "mlflow_feedback_experiment": "TalentFlow-C5-User-Feedback (EXISTS)",
+    "mlflow_live_agent_run_id": "434935bdebab4904859256fd8bf13e3e",
     "frontend_lint": "PASS (0 errors, 3 warnings)",
-    "frontend_build": "PASS (611ms)",
+    "frontend_build": "PASS (864ms)",
     "docker_compose_config": "PASS (exit 0)",
     "docker_5_containers_live": "NOT_TESTED",
     "gpu_real_hardware": "NOT_TESTED",

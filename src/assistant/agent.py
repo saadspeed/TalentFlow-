@@ -1222,16 +1222,26 @@ class TalentFlowAgent:
                 None,
             )
 
-        # Phase 1: True LLM token streaming when no tool/deterministic formatter finalized reply;
-        # deterministic formatted replies are emitted directly without artificial word chunking.
+        # Phase 1: Avoid wasteful double LLM inference on CPU.
+        # - If deterministic/tool formatter/guardrail already produced reply -> emit directly.
+        # - If _llm_node already executed a full LLM call with a reply -> emit directly as llm_single_pass.
+        # - Otherwise (no reply produced yet) -> stream real tokens via ChatOllama.stream().
         tool_results_list = list(merged_state.get("tool_results") or [])
+        already_inferred = int(merged_state.get("inference_count", 0) or 0) > 0
         is_deterministic = bool(
             merged_state.get("generation_mode") == "deterministic_greeting"
             or merged_state.get("blocked")
             or merged_state.get("clarification_needed")
             or tool_results_list
         )
-        gen_mode = "deterministic_formatter" if is_deterministic else "llm_stream"
+        _EMPTY_FALLBACKS = {"", "Aucune réponse n'a pu être générée.", "No response could be generated."}
+        has_real_reply = reply_text.strip() not in _EMPTY_FALLBACKS
+        single_pass_done = (not is_deterministic) and already_inferred and has_real_reply
+        gen_mode = (
+            "deterministic_formatter"
+            if is_deterministic
+            else ("llm_single_pass" if single_pass_done else "llm_stream")
+        )
 
         seq_counter += 1
         yield (
@@ -1246,13 +1256,17 @@ class TalentFlowAgent:
                 message=(
                     "Réponse structurée prête."
                     if is_deterministic
-                    else "Génération de la réponse en direct (Ollama)…"
+                    else (
+                        "Réponse LLM prête (passe unique)."
+                        if single_pass_done
+                        else "Génération de la réponse en direct (Ollama)…"
+                    )
                 ),
             ),
             None,
         )
 
-        if is_deterministic:
+        if is_deterministic or single_pass_done:
             if reply_text:
                 seq_counter += 1
                 yield (
