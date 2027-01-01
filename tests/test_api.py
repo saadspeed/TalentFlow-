@@ -277,10 +277,15 @@ def test_collective_routers_registered() -> None:
         "/health",
         "/api/candidates",
         "/api/jobs",
+        "/api/tracking",
+        "/api/interviews",
+        "/api/search",
         "/api/matching",
         "/api/matching/compare",
         "/api/matching/jobs/{job_id}",
         "/api/matching/candidates/{candidate_id}",
         "/api/recommendations/{job_id}",
+        "/api/assistant/chat",
+        "/api/assistant/health",
     ]:
         assert expected in paths, f"Missing route: {expected}"
