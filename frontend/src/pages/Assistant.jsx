@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   Bot,
+  Cpu,
   FileText,
   ImagePlus,
   Mic,
@@ -23,8 +24,10 @@ import {
   ApiNotReadyError,
   askHrAssistant,
   extractAssistantImageText,
+  fetchAssistantHardware,
   fetchAssistantHealth,
   transcribeAssistantAudio,
+  updateAssistantHardwareProfile,
 } from '../services/api'
 
 const suggestedPrompts = [
@@ -74,6 +77,38 @@ export default function Assistant() {
   // Multimodal — Voice output (Browser SpeechSynthesis)
   const [speakingMessageId, setSpeakingMessageId] = useState(null)
   const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
+
+  // Hardware-aware adaptive performance panel
+  const [showHardware, setShowHardware] = useState(false)
+  const [hardwareInfo, setHardwareInfo] = useState(null)
+  const [hardwareLoading, setHardwareLoading] = useState(false)
+  const [hardwareError, setHardwareError] = useState('')
+
+  const loadHardware = useCallback(async () => {
+    setHardwareLoading(true)
+    setHardwareError('')
+    try {
+      const data = await fetchAssistantHardware()
+      setHardwareInfo(data)
+    } catch (err) {
+      setHardwareError(`Détection matérielle indisponible : ${err.message}`)
+    } finally {
+      setHardwareLoading(false)
+    }
+  }, [])
+
+  async function handleSelectProfile(profile) {
+    setHardwareLoading(true)
+    setHardwareError('')
+    try {
+      const data = await updateAssistantHardwareProfile(profile)
+      setHardwareInfo((prev) => ({ ...(prev || {}), ...data }))
+    } catch (err) {
+      setHardwareError(`Impossible de changer le profil : ${err.message}`)
+    } finally {
+      setHardwareLoading(false)
+    }
+  }
 
   const refreshHealth = useCallback(async () => {
     setHealth((prev) => (prev?.status === 'ready' ? prev : { status: 'checking' }))
@@ -478,6 +513,19 @@ export default function Assistant() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={() => {
+                const next = !showHardware
+                setShowHardware(next)
+                if (next && !hardwareInfo) loadHardware()
+              }}
+              title="Afficher les informations matérielles et profils de performance"
+            >
+              <Cpu size={13} />
+              Performance
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
               onClick={refreshHealth}
               disabled={sending || health?.status === 'checking'}
               title="Vérifier l'état du backend assistant"
@@ -498,6 +546,74 @@ export default function Assistant() {
           </div>
         }
       />
+
+      {showHardware && (
+        <section
+          className="card"
+          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+          aria-label="Performance et matériel"
+        >
+          <div className="toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Cpu size={14} /> Performance et matériel
+            </strong>
+            <div className="toolbar" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { id: 'AUTO', label: 'Automatique' },
+                { id: 'ECO', label: 'Économique' },
+                { id: 'BALANCED', label: 'Équilibré' },
+                { id: 'PERFORMANCE', label: 'Performance' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={
+                    hardwareInfo?.performance?.requested_profile === opt.id
+                      ? 'btn btn-primary btn-sm'
+                      : 'btn btn-secondary btn-sm'
+                  }
+                  disabled={hardwareLoading}
+                  onClick={() => handleSelectProfile(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {hardwareError && (
+            <div style={{ fontSize: 12.5, color: '#b91c1c' }}>{hardwareError}</div>
+          )}
+
+          {hardwareInfo && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5 }}>
+              <StatusBadge variant="neutral">
+                CPU : {hardwareInfo.hardware?.cpu?.physical_cores}/{hardwareInfo.hardware?.cpu?.logical_cores} cœurs
+              </StatusBadge>
+              <StatusBadge variant="neutral">
+                RAM dispo : {hardwareInfo.hardware?.memory?.available_gb} / {hardwareInfo.hardware?.memory?.total_gb} Go
+              </StatusBadge>
+              <StatusBadge variant="neutral">
+                GPU : {hardwareInfo.hardware?.gpus?.[0]?.name || 'Aucun GPU dédié'}
+                {hardwareInfo.hardware?.gpus?.[0]?.vram_free_mb
+                  ? ` (${Math.round(hardwareInfo.hardware.gpus[0].vram_free_mb / 1024)} Go VRAM libre)`
+                  : ''}
+              </StatusBadge>
+              <StatusBadge variant="sage">
+                Mode : {hardwareInfo.performance?.execution_mode}
+              </StatusBadge>
+              <StatusBadge variant="neutral">
+                LLM : {hardwareInfo.active_model || 'llama3.1:8b'} · Ollama {hardwareInfo.hardware?.ollama?.reachable ? `v${hardwareInfo.hardware.ollama.version || ''}` : 'hors ligne'}
+              </StatusBadge>
+              {hardwareInfo.performance?.fallback_reason && (
+                <div style={{ width: '100%', fontSize: 12, color: '#b45309' }}>
+                  {hardwareInfo.performance.fallback_reason}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>

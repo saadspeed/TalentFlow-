@@ -17,10 +17,10 @@
     "pct_over_512": 90.25311673592746
   },
   "timings_s": {
-    "chunking": 0.193,
-    "embedding": 2604.163,
-    "faiss_build": 0.0254,
-    "total": 2692.016
+    "chunking": 0.179,
+    "embedding": 2454.579,
+    "faiss_build": 0.0227,
+    "total": 2485.27
   },
   "artifact_sizes_bytes": {
     "faiss.index": 8131629,

@@ -358,6 +358,17 @@ export async function fetchAssistantHealth() {
   return requestJson('/api/assistant/health')
 }
 
+export async function fetchAssistantHardware() {
+  return requestJson('/api/assistant/hardware')
+}
+
+export async function updateAssistantHardwareProfile(profile) {
+  return requestJson('/api/assistant/hardware/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ profile }),
+  })
+}
+
 export async function transcribeAssistantAudio(audioBlob, filename = 'recording.webm', language = null) {
   const form = new FormData()
   form.append('file', audioBlob, filename)

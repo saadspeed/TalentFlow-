@@ -4,59 +4,56 @@
     "owner": "Aymane (C5)",
     "date": "2027-01-01",
     "branch": "integration/c5-final",
-    "commit": "9282665",
+    "base_commit": "d7aa2c1",
+    "synced_with_origin_main": "7b490df",
     "llm_model": "llama3.1:8b",
-    "llm_quantization": "Q4_K_M",
-    "hardware": "Windows 10, Intel Core i5-10210U, 16GB RAM, CPU-only"
+    "mlflow_local_version": "3.19.0",
+    "mlflow_docker_image": "ghcr.io/mlflow/mlflow:v3.1.0"
   },
-  "teammate_commits": {
-    "saad_main": "efd58d9",
-    "bilal_c2": "6b87c86",
-    "yassir_c3": "39b0882",
-    "reda_c4": "da5a7d2",
-    "aymane_c5_snapshot": "0a682f0"
+  "collective_tests": {
+    "command": "pytest tests/ --ignore=tests/test_preprocessing.py -q && pytest tests/test_preprocessing.py -q",
+    "status": "PASS",
+    "passed": 459,
+    "failed": 0,
+    "warnings": 1,
+    "duration_s": 146.32,
+    "c5_tests_latest": "188 passed in 34.09s",
+    "preprocessing_tests_latest": "9 passed in 4.68s (ftfy-6.3.1 & beautifulsoup4-4.15.0 installed)"
   },
-  "registry_statuses_openapi": {
-    "search_candidates": "connected",
-    "analyze_cv": "connected",
-    "match_candidate": "connected",
-    "recommend_candidates": "connected",
-    "generate_interview": "connected",
-    "get_job": "connected",
-    "list_jobs": "connected",
-    "get_recruitment_status": "connected"
+  "hardware_aware_ai": {
+    "status": "PASS",
+    "module": "src/hardware/",
+    "execution_mode_local": "CPU_ONLY",
+    "effective_profile_local": "ECO",
+    "mlflow_experiment": "TalentFlow-C5-Hardware-Performance",
+    "mlflow_run_id": "4f6933763bc9447ca382c8abe1b9a51b",
+    "docker_compose_gpu_config": "PASS",
+    "gpu_real_hardware_tested": "NOT_TESTED (CPU-only local machine; mocked unit tests PASS)"
   },
-  "direct_tool_live_checks": {
-    "list_jobs": {"status": "ok", "latency_s": 0.022, "total": 849},
-    "get_job": {"status": "ok", "latency_s": 0.014, "job_title": "Sales Specialist"},
-    "analyze_cv": {"status": "success", "latency_s": 9.122, "skills_count": 15},
-    "get_recruitment_status": {"status": "success", "latency_s": 16.037, "total_applications": 0},
-    "match_candidate": {"status": "success", "latency_s": 85.4, "score": 0.457, "final_score_100": 45.7},
-    "search_candidates": {"status": "http_503_stale_faiss_sha256", "old_sha256": "36bbea67d095230dcb1c6be76a08866b4583cfcc77f8ed4b7d7f9a39f2757620", "new_sha256": "5d25a7ad7825636bc978699f899b5a19886bdbd4c7c21189244de1fb9b7c29d1"},
-    "recommend_candidates": {"status": "timeout_30s_raised_to_180s"},
-    "generate_interview": {"status": "http_504_at_121.62s_needs_LLM_TIMEOUT_SECONDS_240"}
+  "timeouts_harmonized": {
+    "fast_http_tools_s": 30,
+    "match_candidate_http_s": 120,
+    "recommend_candidates_http_s": 180,
+    "interview_llm_default_s": 300,
+    "generate_interview_http_s": 320,
+    "agent_default_s": 180,
+    "agent_interview_s": 360,
+    "vite_proxy_s": 390
   },
-  "dataset_sha256": {
-    "development.json": "95bc56d4755755eecc7065b725af1798de8c4d355901654cf7194d889a8ebde8",
-    "test.json": "1099d32cd6629e308b6e2e0b5bc6d4a5ffae3bf5f37b4de6b16c6bfe3b2b1dc3",
-    "assistant_e2e_dev.json": "fc34efb7a232b8510b630f06a9aa5854649475bbe44b9439c06badc3ad114a78",
-    "assistant_e2e_test.json": "54b023ec2a1f99b4acbcd4b454e84182e1f0139c3fe75728e95f5059f416de99"
-  },
-  "mlflow_runs": {
-    "matching_live_check": "49cb2516545a4071890b8514fc6e23a0",
-    "final_delivery_validation": "e11b1c47c6cc4239930e9790dacf2b19",
-    "s1_greeting": "5da04c9bf0854b7fa1c296a5d3544c54",
-    "s2_list_jobs": "b7733fc309a3471c8a72d6dde4c9abac",
-    "s4_default_registry": "8cc71708e2a6446b883e2f68f0041de1",
-    "s4_formatted_reply": "2188a712fba545848f5d30a9663c372e"
-  },
-  "automated_tests": {
-    "c5_suite_passed": 180,
-    "c5_suite_failed": 0,
-    "frontend_vite_build": "passed_1.01s"
+  "statuses": {
+    "tools_8_of_8_individual": "PASS",
+    "s4_sequential_chaining": "PASS",
+    "full_7_step_single_session_rh": "NOT_TESTED",
+    "multimodal_ocr_browser": "PASS",
+    "multimodal_audio_tts": "PASS",
+    "dev_benchmark_70_rerun": "NOT_TESTED",
+    "heldout_test_30": "NOT_TESTED",
+    "docker_compose_config": "PASS",
+    "docker_5_containers_live": "NOT_TESTED",
+    "gitignore_security_audit": "PASS"
   },
   "verdict": {
     "c5_pull_request": "GO",
-    "collective_production_docker": "GO_CONDITIONNEL"
+    "collective_production_deployment": "GO_CONDITIONNEL"
   }
 }

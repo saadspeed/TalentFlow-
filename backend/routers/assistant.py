@@ -556,3 +556,49 @@ async def extract_assistant_image_text(
         run_name=f"ocr-{result.engine_name}",
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Hardware-Aware Performance Endpoints (Phase 2, 3 & 6)
+# ---------------------------------------------------------------------------
+
+
+class HardwareProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile: str = Field(pattern="^(AUTO|ECO|BALANCED|PERFORMANCE)$")
+
+
+@router.get("/hardware")
+def get_assistant_hardware(
+    agent: TalentFlowAgent = Depends(get_assistant_agent),
+) -> dict[str, Any]:
+    """Return real detected hardware, Ollama runtime split, and active adaptive profile."""
+    from src.hardware import detect_hardware, resolve_performance_config
+
+    snapshot = detect_hardware(ollama_base_url=agent.config.base_url, include_ollama=True)
+    perf = resolve_performance_config(snapshot)
+    return {
+        "hardware": snapshot.model_dump(),
+        "performance": perf.model_dump(),
+        "active_model": agent.config.model_name,
+    }
+
+
+@router.put("/hardware/profile")
+def update_assistant_hardware_profile(
+    payload: HardwareProfileUpdateRequest,
+    recruiter: AuthenticatedRecruiter = Depends(get_current_recruiter),
+    agent: TalentFlowAgent = Depends(get_assistant_agent),
+) -> dict[str, Any]:
+    """Update the active adaptive performance profile (authenticated users only)."""
+    from src.hardware import detect_hardware, resolve_performance_config
+
+    os.environ["TALENTFLOW_PERFORMANCE_PROFILE"] = payload.profile
+    snapshot = detect_hardware(ollama_base_url=agent.config.base_url, include_ollama=True)
+    perf = resolve_performance_config(snapshot, requested_profile=payload.profile)
+    return {
+        "updated_by": recruiter.user_id,
+        "performance": perf.model_dump(),
+        "hardware": snapshot.model_dump(),
+    }

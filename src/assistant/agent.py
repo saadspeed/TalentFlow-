@@ -826,10 +826,14 @@ class TalentFlowAgent:
 
         start = perf_counter()
         timed_out = False
+        lower_msg = message.lower()
+        effective_timeout = self.agent_timeout_seconds
+        if any(tok in lower_msg for tok in ("entretien", "interview", "questions d'entretien")):
+            effective_timeout = max(self.agent_timeout_seconds, 360.0)
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(self.graph.invoke, initial_state)
         try:
-            final_state = future.result(timeout=self.agent_timeout_seconds)
+            final_state = future.result(timeout=effective_timeout)
         except FuturesTimeoutError:
             timed_out = True
             future.cancel()
@@ -838,7 +842,7 @@ class TalentFlowAgent:
                 **initial_state,
                 "status": "error",
                 "error_type": "timeout",
-                "error": f"Global agent timeout exceeded ({self.agent_timeout_seconds}s).",
+                "error": f"Global agent timeout exceeded ({effective_timeout}s).",
                 "final_response": (
                     "The assistant exceeded the global response timeout. "
                     "Please try again with a shorter request."

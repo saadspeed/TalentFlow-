@@ -49,6 +49,7 @@ class MLOpsConfig:
     agent_experiment: str = "TalentFlow-C5-Agent"
     audio_experiment: str = "TalentFlow-C5-Audio"
     ocr_experiment: str = "TalentFlow-C5-OCR"
+    hardware_experiment: str = "TalentFlow-C5-Hardware-Performance"
 
     # Benchmark & MLOps paths (relative to ROOT_DIR — Windows/Linux portable)
     benchmark_version: str = "2.1"
@@ -99,6 +100,7 @@ class MLOpsConfig:
             "agent": self.agent_experiment,
             "audio": self.audio_experiment,
             "ocr": self.ocr_experiment,
+            "hardware_performance": self.hardware_experiment,
         }
         if module not in mapping:
             raise ValueError(

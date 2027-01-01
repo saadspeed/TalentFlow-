@@ -7,6 +7,7 @@ modifying the LangGraph agent. Never fabricates fake business results.
 
 from __future__ import annotations
 
+import os
 from typing import Any, Callable
 
 import httpx
@@ -311,7 +312,7 @@ def build_teammate_http_adapters(
                 )
                 if s["id"]
             ],
-            timeout=max(timeout, 120.0),
+            timeout=max(timeout, float(os.getenv("TALENTFLOW_INTERVIEW_HTTP_TIMEOUT", "320.0"))),
             http_client=http_client,
         ),
         "get_recruitment_status": HttpToolAdapter(

@@ -86,8 +86,12 @@ class InterviewLLMService:
     def __init__(self) -> None:
         self.provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
         self.ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-        self.model_name = os.getenv("LLM_MODEL", "qwen2.5:7b").strip()
-        self.timeout_seconds = int(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
+        self.model_name = os.getenv("LLM_MODEL", "llama3.1:8b").strip()
+        self.timeout_seconds = int(os.getenv("LLM_TIMEOUT_SECONDS", "300"))
+        self.num_ctx = int(os.getenv("LLM_NUM_CTX", "2048"))
+        self.num_thread = int(os.getenv("LLM_NUM_THREAD", "6"))
+        self.num_predict = int(os.getenv("INTERVIEW_NUM_PREDICT", "512"))
+        self.keep_alive = os.getenv("LLM_KEEP_ALIVE", "15m")
         self.api_base_url = os.getenv("LLM_API_BASE_URL", "").rstrip("/")
         self.api_key = os.getenv("LLM_API_KEY", "")
 
@@ -153,7 +157,13 @@ class InterviewLLMService:
                     "messages": messages,
                     "format": "json",
                     "stream": False,
-                    "options": {"temperature": 0.3},
+                    "keep_alive": self.keep_alive,
+                    "options": {
+                        "temperature": 0.3,
+                        "num_ctx": self.num_ctx,
+                        "num_thread": self.num_thread,
+                        "num_predict": self.num_predict,
+                    },
                 }
             ).encode("utf-8")
             req = urllib.request.Request(

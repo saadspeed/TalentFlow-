@@ -86,6 +86,22 @@ PROPOSED_MODULE_METRICS: dict[str, set[str]] = {
         "ram_peak_mb",
         "total_scenarios",
     },
+    "hardware_performance": {
+        "latency_seconds",
+        "model_load_seconds",
+        "ttft_seconds",
+        "tokens_per_second",
+        "p50_latency_seconds",
+        "p95_latency_seconds",
+        "cpu_utilization_percent",
+        "ram_used_percent",
+        "ram_available_gb",
+        "vram_free_mb",
+        "timeout_count",
+        "task_success_rate",
+        "cpu_fallback_count",
+        "error_rate",
+    },
 }
 
 _FORBIDDEN_PARAM_KEYS = {
@@ -455,6 +471,7 @@ class TrackingManager:
             "agent",
             "audio",
             "ocr",
+            "hardware_performance",
         ):
             exp_name = config.get_experiment_name(module)
             exp = mlflow.set_experiment(exp_name)

@@ -1,51 +1,52 @@
 # TalentFlow AI — Rapport final Performances & MLOps (Module 9 — C5)
 
 > **Date** : 1er janvier 2027  
-> **Branche** : `integration/c5-final` (`9282665`)  
-> **Modèle LLM retenu** : `llama3.1:8b` (Q4_K_M, `temperature=0.0`, `num_ctx=2048`, `num_predict=256`, `num_thread=6`, `seed=42`, `keep_alive=15m`)  
-> **Matériel de mesure** : Windows 10, Intel Core i5-10210U, 16 Go RAM, sans GPU NVIDIA
+> **Branche** : `integration/c5-final`  
+> **Commit testé** : `d7aa2c1` (+ [interview_llm.py](file:///C:/D-AYMANE/5IASD/PFA/TalentFlow-AI/backend/services/interview_llm.py))  
+> **Modèle LLM** : `llama3.1:8b` (Q4_K_M, `temperature=0.0`, `num_ctx=2048`, `num_thread=6`, `keep_alive=15m`)
 
 ---
 
-## 1. Optimisations de latence réellement implémentées
+## 1. Latences réelles des 8 outils (commit `d7aa2c1`, caches chauds vs froids)
 
-| Mécanisme | Avant optimisation | Après optimisation (mesuré) | Gain observé |
+| Outil | Latence à froid | Latence à chaud (réelle) | Gain cache |
 | --- | --- | --- | --- |
-| Fast-path salutations (`S1`) | `~53,4 s` (1 inférence Llama) | **`0,097 s`** (`0` inférence) | **~99,8 %** |
-| Fast-path outils indisponibles (`unavailable`) | `~90 s` (2 inférences) | **`12,96 s`** (`1` inférence) | **~85 %** |
-| Fast-path lecture factuelle (`list_jobs` / `get_job`) | `~76–137 s` (2 inférences) | **`4,05–8,35 s`** (à chaud) | **~90 %** |
-| Chaînage séquentiel S4 déterministe + `response_formatter.py` | `127,41 s` (ID deviné + synthèse partielle) | **`77,36–85,49 s`** (à chaud, 3/3 candidats + ID exact) | **~33–39 %** |
-| Garde J05 déterministe (référence manquante) | `9,21 s` + appel `analyze_cv` erroné | **`0,004 s`** (`0` inférence, `0` outil) | **~99,9 %** |
-| Garde prompt injection (`S11`) | Inférence LLM risquée | **`0,233 s`** (bloqué déterministe) | **Sécurité + latence** |
-| Keep-alive Ollama (`15m`) & timeout global wall-clock (`ThreadPoolExecutor`) | Blocage possible jusqu'à `1603 s` | Borne stricte `180 s` | **Fiabilité garantie** |
+| `list_jobs` | `0,091 s` | `0,022 s` | — |
+| `get_job` | `0,026 s` | `0,014 s` | — |
+| `search_candidates` | `14,967–20,06 s` | **`0,081 s`** | **×185–247** |
+| `analyze_cv` | `8,263–9,122 s` | **`0,047 s`** | **×175–194** |
+| `match_candidate` | `85,4 s` | **`2,606 s`** | **×33** |
+| `recommend_candidates` | `530,364 s` | **`3,494–3,581 s`** | **×148–152** |
+| `get_recruitment_status` | `16,037 s` | **`0,037 s`** | — |
+| `generate_interview` | `> 180 s` | `255,623 s` (CPU i5) | — |
 
-*Note honnête* : les mesures à froid (rechargement modèle E5 / lexique ESCO / poids Llama après inactivité CPU) restent significativement plus longues (`85–152 s`) que les mesures à chaud (`4–85 s`).
+**Statistiques agrégées sur les 8 exécutions de `c5_all_8_tools_real_proof.json`** :
+- Moyenne : **`35,638 s`** (tirée par `generate_interview` `255,623 s` sur CPU)
+- Médiane : **`3,05 s`**
+- Maximum (`P100`) : **`255,623 s`** (`generate_interview` CPU)
+- Taux de réussite : **`8/8 (100 %)`**
 
 ---
 
-## 2. Benchmarks versionnés & Empreintes SHA-256
+## 2. Nouveaux runs MLflow enregistrés (1er janv. 2027, privacy-by-design)
 
-| Dataset | SHA-256 vérifié (1er janv. 2027) | Rôle | Statut |
+| Expérience | Run Name | Run ID réel | Métrique principale |
 | --- | --- | --- | --- |
-| `mlops/benchmarks/datasets/development.json` (70 scénarios) | `95bc56d4755755eecc7065b725af1798de8c4d355901654cf7194d889a8ebde8` | Optimisation & validation dev | Intact (`98,57 %` EM Phase 3) |
-| `mlops/benchmarks/datasets/test.json` (30 scénarios réservés) | `1099d32cd6629e308b6e2e0b5bc6d4a5ffae3bf5f37b4de6b16c6bfe3b2b1dc3` | Évaluation finale figée | Intact (`86,67 %` EM Phase 3 — **non ré-exécuté sans autorisation**) |
-| `mlops/benchmarks/datasets/assistant_e2e_dev.json` | `fc34efb7a232b8510b630f06a9aa5854649475bbe44b9439c06badc3ad114a78` | Benchmark E2E agent (dev) | Intact |
-| `mlops/benchmarks/datasets/assistant_e2e_test.json` | `54b023ec2a1f99b4acbcd4b454e84182e1f0139c3fe75728e95f5059f416de99` | Benchmark E2E agent (test) | Intact |
+| `TalentFlow-Search` | `bilal_c2_rebuilt_faiss_d7aa2c1` | **`c68353e5f39f424bb8afa8833bde6953`** | `latency_seconds: 14.967`, `error_rate: 0.0` |
+| `TalentFlow-Recommendation` | `reda_c5_recommendations_warm_d7aa2c1` | **`1257967a5bfd402fb58e6511d59b8897`** | `latency_seconds: 3.494`, `error_rate: 0.0` |
+| `TalentFlow-Interview` | `saad_m6_interview_5q_d7aa2c1` | **`135dd6d2e19248dbac1ccb61a1ffab23`** | `latency_seconds: 255.623`, `error_rate: 0.0` |
+| `TalentFlow-C5-Agent` | `c5_all_8_tools_real_proof_d7aa2c1` | **`21f7f91e0cb04c6f9573cf5c15a80e00`** | `task_success_rate: 1.0`, `agent_tool_calls_count: 8`, `agent_error_count: 0` |
 
-**Graphiques comparatifs générés et conservés dans `reports/c5/benchmarks/comparisons/`** :
-- `llama31_optimization_16_accuracy.png`, `llama31_optimization_16_latency.png`
-- `llama31_all_campaigns_accuracy.png`, `llama31_all_campaigns_latency.png`
-- `phase9_assistant_optimization_latency.png`
+- **Model Registry** : `talentflow-llama31-8b` v1 maintenu en statut **`candidate`**.
+- **Confidentialité** : zéro prompt, réponse, CV, PII ou secret dans MLflow.
+- **DVC** : local uniquement.
 
 ---
 
-## 3. Infrastructure MLflow & Gouvernance (Module 9)
+## 3. Benchmarks & estimation de durée
 
-- **Serveur MLflow local vérifié** : `http://127.0.0.1:5000` (`sqlite:///mlflow.db`, 9 expériences canoniques).
-- **Runs MLflow réels enregistrés pendant l'intégration finale** :
-  - `TalentFlow-Matching` : **`49cb2516545a4071890b8514fc6e23a0`** (`reda_c4_matching_live_check`, `latency_seconds: 85.4`)
-  - `TalentFlow-C5-Agent` : **`e11b1c47c6cc4239930e9790dacf2b19`** (`c5_final_delivery_validation`, `connected_tools: 8`, `total_tools: 8`)
-  - Runs S1/S2/S4/S5 précédents : `5da04c9bf0854b7fa1c296a5d3544c54`, `b7733fc309a3471c8a72d6dde4c9abac`, `4fa5d74c4f7b4c6d9ac01027d2f06606`, `8cc71708e2a6446b883e2f68f0041de1`, `2188a712fba545848f5d30a9663c372e`
-- **Model Registry** : `talentflow-llama31-8b` v1 conservé au statut **`candidate`** (aucune promotion automatique sans validation humaine).
-- **Privacy-by-Design vérifiée** : liste blanche stricte `ALLOWED_METRICS` (zéro prompt, zéro réponse, zéro CV, zéro donnée personnelle, zéro secret dans MLflow).
-- **DVC** : mode local uniquement (aucun stockage distant configuré).
+- **Datasets SHA-256 intacts** :
+  - `development.json` (70 scénarios) : `95bc56d4755755eecc7065b725af1798de8c4d355901654cf7194d889a8ebde8`
+  - `test.json` (30 scénarios réservés) : `1099d32cd6629e308b6e2e0b5bc6d4a5ffae3bf5f37b4de6b16c6bfe3b2b1dc3`
+- **Durée estimée du benchmark `development.json` complet (70 scénarios)** sur Intel i5-10210U CPU : **`~35 à 55 minutes`** (`~30–45 s`/scénario à chaud).
+- **Jeu `test.json` réservé** : non ré-exécuté sans autorisation explicite.

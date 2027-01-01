@@ -1,0 +1,31 @@
+"""Hardware-aware detection and adaptive performance profiles for TalentFlow AI (C5)."""
+
+from src.hardware.detector import (
+    CPUInfo,
+    GPUInfo,
+    HardwareSnapshot,
+    MemoryInfo,
+    OllamaRuntimeInfo,
+    detect_hardware,
+    inspect_ollama_runtime,
+)
+from src.hardware.profiles import (
+    AdaptivePerformanceConfig,
+    ExecutionMode,
+    PerformanceProfile,
+    resolve_performance_config,
+)
+
+__all__ = [
+    "AdaptivePerformanceConfig",
+    "CPUInfo",
+    "ExecutionMode",
+    "GPUInfo",
+    "HardwareSnapshot",
+    "MemoryInfo",
+    "OllamaRuntimeInfo",
+    "PerformanceProfile",
+    "detect_hardware",
+    "inspect_ollama_runtime",
+    "resolve_performance_config",
+]

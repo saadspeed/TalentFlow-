@@ -10,8 +10,8 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8001',
         changeOrigin: true,
-        timeout: 240000,
-        proxyTimeout: 240000,
+        timeout: 390000,
+        proxyTimeout: 390000,
       },
       '/health': {
         target: 'http://127.0.0.1:8001',
