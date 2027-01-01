@@ -365,9 +365,11 @@ class SkillsMatcher:
                 warnings=warnings,
             )
 
-        # Automated extraction cannot prove absence of an unmatched skill -> mark 'to_verify'.
+        # Automated extraction or completely empty candidate data cannot prove absence
+        # of an unmatched skill -> classify as 'to_verify' ('à vérifier').
         is_extracted_source = (
-            cand_source == "c3_enriched"
+            cand_source == "none"
+            or cand_source == "c3_enriched"
             or cand_source.startswith("esco_text_extraction:")
             or cand_source == "text_extracted_empty"
         )
@@ -375,9 +377,13 @@ class SkillsMatcher:
         if not cand_skills:
             unmatched_labels = [s.raw_label for s in job_skills]
             if is_extracted_source:
+                reason = (
+                    "candidate profile contains no skills or text"
+                    if cand_source == "none"
+                    else "candidate skills come from automated extraction"
+                )
                 warnings.append(
-                    "Unmatched skills are marked 'to_verify' ('à vérifier') because candidate "
-                    "skills come from automated extraction."
+                    f"Unmatched skills are marked 'to_verify' ('à vérifier') because {reason}."
                 )
                 return SkillsMatchResult(
                     score=0.0,

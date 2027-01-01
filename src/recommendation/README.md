@@ -39,10 +39,11 @@ Module 5 **exclusively reuses Module 4's `MatchingEngine`** — it never defines
 
 ## FastAPI Endpoint (`backend/routers/recommendations.py`)
 
-`GET /api/recommendations/{job_id}?top_k=10`
+`GET /api/recommendations/{job_id}?top_k=10` (also accepts `limit=10` as a deterministic C5 / `API_CONTRACTS.md` alias; conflicting `top_k` and `limit` values return HTTP `422`).
 
 Query parameters:
 - `top_k` (`1..200`, default `10`)
+- `limit` (`1..200`, optional alias for `top_k`)
 - `offset` (`>= 0`, default `0`)
 - `source`: `real` (default), `synthetic`, or `both`
 - `synthetic_limit` (optional `1..10000`)

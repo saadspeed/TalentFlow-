@@ -119,7 +119,27 @@ def test_missing_candidate_skills_scores_zero_when_job_has_skills(mini_esco_repo
     res = matcher.match(cand, job)
     assert res.status == ComponentStatus.AVAILABLE
     assert res.score == 0.0
-    assert set(res.missing_skills) == {"Python", "Docker"}
+    # Empty profile without data cannot confirm absence -> marked 'to_verify', not 'missing'.
+    assert res.missing_skills == []
+    assert set(res.to_verify_skills) == {"Python", "Docker"}
+
+
+def test_structured_profile_missing_skill_stays_confirmed_missing(mini_esco_repo: EscoRepository) -> None:
+    matcher = SkillsMatcher(esco_repo=mini_esco_repo)
+    cand = CandidateProfile(
+        candidate_id="c_struct",
+        skills=["Python"],
+        skills_extraction_origin="structured",
+    )
+    job = JobOfferProfile(
+        job_id="j1",
+        job_title="Python Dev",
+        required_skills=["Python", "Docker"],
+    )
+    res = matcher.match(cand, job)
+    assert res.missing_skills == ["Docker"]
+    assert res.to_verify_skills == []
+    assert res.score == pytest.approx(50.0, abs=0.01)
 
 
 def test_no_job_skills_returns_unavailable_not_penalty(mini_esco_repo: EscoRepository) -> None:

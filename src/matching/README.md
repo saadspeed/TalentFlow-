@@ -73,9 +73,25 @@ Files:
 
 ## FastAPI Endpoints (`backend/routers/matching.py`)
 
-- `POST /api/matching/compare` — accepts `{candidate, job, config?}` and returns `MatchResult`.
+- `POST /api/matching` — **C5 / `API_CONTRACTS.md` compatibility alias**: accepts `{candidate_id, job_id, config?}`, loads real profiles, reuses `match_candidate()`, returns `score` (`0..1`), `final_score_100` (`0..100`), `semantic_cosine_raw`, string `matched_skills`, detailed `matched_skill_details`, `missing_skills`, `to_verify_skills`, and `explanation`.
+- `POST /api/matching/compare` — accepts `{candidate, job, config?}` and returns full `MatchResult` (`0..100`).
 - `GET /api/matching/jobs/{job_id}` — read-only full `JobOfferProfile` from PostgreSQL.
 - `GET /api/matching/candidates/{candidate_id}` — read-only full `CandidateProfile` (C3 + DB metadata).
+
+## Collective Dependencies & Deployment
+
+Install both root and C2 ML dependencies in a Linux/Docker Python 3.12 environment:
+
+```bash
+pip install -r requirements.txt -r requirements-search.txt
+```
+
+Required environment variables (documented in `.env.example`):
+- `DATABASE_URL`
+- `TALENTFLOW_MATCHING_CACHE_DIR` (default `models/matching_cache`, gitignored)
+- `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` (once `intfloat/multilingual-e5-base` revision `d128750597153bb5987e10b1c3493a34e5a4502a` is cached)
+
+> **Note:** No backend/frontend `Dockerfile` exists yet on `main` (only `postgres:16` is in `docker-compose.yml`). For Linux container deployment, use `python:3.12-slim`, install `requirements.txt` + `requirements-search.txt`, mount `data/processed/`, HF cache, and `models/matching_cache/`.
 
 ## Running & Testing
 

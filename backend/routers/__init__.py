@@ -1,1 +1,1 @@
-"""FastAPI router package for TalentFlow AI modules."""
+"""FastAPI routers package for TalentFlow AI."""

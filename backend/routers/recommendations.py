@@ -1,7 +1,8 @@
 """FastAPI router for Module 5: Candidate Recommendations and Ranking.
 
-Endpoint:
+Endpoints:
     GET /api/recommendations/{job_id}?top_k=10
+    GET /api/recommendations/{job_id}?limit=10   (C5 / API_CONTRACTS.md alias)
 """
 
 from __future__ import annotations
@@ -15,14 +16,40 @@ from src.recommendation.schemas import CandidateSource, RecommendationResponse
 router = APIRouter(prefix="/api/recommendations", tags=["Recommendations"])
 
 
+def resolve_effective_top_k(top_k: int | None, limit: int | None, default: int = 10) -> int:
+    """Deterministically resolve `top_k` and its C5 alias `limit`.
+
+    - Neither provided -> default (10).
+    - Only one provided -> use that value.
+    - Both provided with identical values -> use that value.
+    - Both provided with conflicting values -> raise ValueError (mapped to HTTP 422).
+    """
+    if top_k is not None and limit is not None and top_k != limit:
+        raise ValueError(
+            f"Conflicting parameters: top_k={top_k} and limit={limit}. "
+            "Provide only one or identical values."
+        )
+    if top_k is not None:
+        return top_k
+    if limit is not None:
+        return limit
+    return default
+
+
 @router.get("/{job_id}", response_model=RecommendationResponse)
 def get_job_recommendations(
     job_id: str,
-    top_k: int = Query(default=10, ge=1, le=MAX_TOP_K),
+    top_k: int | None = Query(default=None, ge=1, le=MAX_TOP_K),
+    limit: int | None = Query(
+        default=None,
+        ge=1,
+        le=MAX_TOP_K,
+        description="Optional alias for `top_k` (C5 / API_CONTRACTS.md compatibility).",
+    ),
     offset: int = Query(default=0, ge=0),
     source: CandidateSource = Query(
         default=CandidateSource.REAL,
-        description="Candidate pool: 'real' (PostgreSQL), 'synthetic' (Parquet), or 'both'.",
+        description="Candidate pool: 'real' (PostgreSQL/C3), 'synthetic' (Parquet), or 'both'.",
     ),
     synthetic_limit: int | None = Query(
         default=None,
@@ -35,9 +62,10 @@ def get_job_recommendations(
 ) -> RecommendationResponse:
     """Return top-K ranked candidate recommendations for the specified job offer."""
     try:
+        effective_top_k = resolve_effective_top_k(top_k, limit, default=10)
         return recommend_candidates(
             job_id=job_id,
-            top_k=top_k,
+            top_k=effective_top_k,
             offset=offset,
             source=source,
             synthetic_limit=synthetic_limit,

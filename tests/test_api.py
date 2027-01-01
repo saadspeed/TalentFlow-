@@ -178,3 +178,109 @@ def test_matching_profile_fetch_endpoints() -> None:
     ):
         j_404 = client.get("/api/matching/jobs/job_missing")
         assert j_404.status_code == 404
+
+
+def test_c5_compatible_post_matching_route() -> None:
+    mock_job = JobOfferProfile(
+        job_id="job_00030",
+        job_title="Python Backend Engineer",
+        required_skills=["Python", "PostgreSQL"],
+        min_years_experience=3,
+        job_description="Python PostgreSQL backend role.",
+    )
+    mock_cand = CandidateProfile(
+        candidate_id="cand_00001",
+        category="INFORMATION_TECHNOLOGY",
+        skills=["Python"],
+        years_experience=4.0,
+        skills_extraction_origin="c3_enriched",
+        experience_is_estimated=True,
+        internships=[{"start": "2020-01", "end": "2020-06", "months": 5}],
+    )
+    with (
+        patch("backend.routers.matching.load_job_from_postgres", return_value=mock_job),
+        patch(
+            "backend.routers.matching.load_real_candidates_from_postgres",
+            return_value=[mock_cand],
+        ),
+    ):
+        resp = client.post(
+            "/api/matching",
+            json={
+                "candidate_id": "cand_00001",
+                "job_id": "job_00030",
+                "config": {"embedding_backend": "lexical_fallback"},
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["candidate_id"] == "cand_00001"
+        assert data["job_id"] == "job_00030"
+        assert 0.0 <= data["score"] <= 1.0
+        assert data["final_score_100"] == round(data["score"] * 100.0, 2) or abs(
+            data["final_score_100"] - data["score"] * 100.0
+        ) <= 0.05
+        assert isinstance(data["matched_skills"], list)
+        assert all(isinstance(s, str) for s in data["matched_skills"])
+        assert "Python" in data["matched_skills"]
+        assert "PostgreSQL" in data["to_verify_skills"]
+        assert data["missing_skills"] == []
+        assert data["experience_is_estimated"] is True
+        assert data["internships_count"] == 1
+        assert bool(data["explanation"])
+
+        # Missing candidate -> 404
+        c404 = client.post(
+            "/api/matching",
+            json={"candidate_id": "cand_99999", "job_id": "job_00030"},
+        )
+        assert c404.status_code == 404
+
+
+def test_recommendations_limit_alias_and_conflict_handling() -> None:
+    mock_job = JobOfferProfile(
+        job_id="job_mock_2",
+        job_title="Python Developer",
+        required_skills=["Python"],
+    )
+    mock_cands = [
+        CandidateProfile(candidate_id="c1", skills=["Python"], summary="Python"),
+        CandidateProfile(candidate_id="c2", skills=[], summary="Sales"),
+        CandidateProfile(candidate_id="c3", skills=["Python"], summary="Python dev"),
+    ]
+    with (
+        patch("src.recommendation.ranker.load_job_from_postgres", return_value=mock_job),
+        patch(
+            "src.recommendation.ranker.load_real_candidates_from_postgres",
+            return_value=mock_cands,
+        ),
+    ):
+        # limit alias alone
+        r_limit = client.get("/api/recommendations/job_mock_2?limit=2")
+        assert r_limit.status_code == 200
+        assert len(r_limit.json()["recommendations"]) == 2
+        assert r_limit.json()["top_k"] == 2
+
+        # Matching top_k and limit
+        r_same = client.get("/api/recommendations/job_mock_2?top_k=2&limit=2")
+        assert r_same.status_code == 200
+        assert r_same.json()["top_k"] == 2
+
+        # Conflicting top_k and limit -> deterministic 422
+        r_conflict = client.get("/api/recommendations/job_mock_2?top_k=2&limit=3")
+        assert r_conflict.status_code == 422
+
+
+def test_collective_routers_registered() -> None:
+    paths = set(app.openapi()["paths"].keys())
+    for expected in [
+        "/health",
+        "/api/candidates",
+        "/api/jobs",
+        "/api/matching",
+        "/api/matching/compare",
+        "/api/matching/jobs/{job_id}",
+        "/api/matching/candidates/{candidate_id}",
+        "/api/recommendations/{job_id}",
+    ]:
+        assert expected in paths, f"Missing route: {expected}"
