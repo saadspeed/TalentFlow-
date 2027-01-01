@@ -1,0 +1,252 @@
+{
+  "metadata": {
+    "module_owner": "Reda (C4)",
+    "branch": "reda",
+    "commit_sha": "57f8b8560bdab1e610c430738f98e11b934a5cb8",
+    "compared_against": "origin/main (efd58d9)",
+    "audit_date": "2027-01-01",
+    "overall_verdict": "GO_CONDITIONNEL",
+    "formula_version": "provisional-v1",
+    "notes": "Score scale on native C4 endpoints is [0, 100]. Never multiply by 100 again. C5/API_CONTRACTS.md currently expect POST /api/matching and ?limit= with [0, 1] scale."
+  },
+  "endpoints": [
+    {
+      "module": "Module 4 - Matching",
+      "method": "POST",
+      "path": "/api/matching/compare",
+      "owner": "Reda (C4)",
+      "validation_status": "verified_live_docker_linux_and_unit",
+      "c5_expected_route": "POST /api/matching",
+      "c5_compatibility": "incompatible_needs_alias_or_adapter",
+      "c1_frontend_compatibility": "compatible_with_reda_branch_frontend",
+      "request_schema": {
+        "candidate": "CandidateProfile (required, object)",
+        "job": "JobOfferProfile (required, object)",
+        "config": "MatchingConfig (optional, object)"
+      },
+      "request_example_anonymized": {
+        "candidate": {
+          "candidate_id": "cand_00001",
+          "skills": ["Python", "SQL", "AWS"],
+          "years_experience": 4.3,
+          "experience_is_estimated": true,
+          "experience_reference_date": "2017-04",
+          "internships": [{"start": "2010-06", "end": "2010-08", "months": 2}],
+          "education": ["BSc Computer Science"],
+          "job_titles": ["Backend Developer"],
+          "esco_skill_ids": ["ccd0a1d9-afda-43d9-b901-96344886e14d"],
+          "skill_details": [
+            {"name": "Python", "skill_id": "ccd0a1d9-afda-43d9-b901-96344886e14d", "esco_label": "Python (computer programming)"},
+            {"name": "AWS", "skill_id": null, "esco_label": null}
+          ],
+          "analysis_version": "c3-rules-5+f7303d1580a2"
+        },
+        "job": {
+          "job_id": "job_00030",
+          "job_title": "Software Engineer",
+          "company_name": "Example Corp",
+          "required_skills": ["Python", "PostgreSQL", "Kubernetes"],
+          "min_years_experience": 3,
+          "job_description": "Build backend Python APIs with PostgreSQL and Kubernetes."
+        }
+      },
+      "response_schema": {
+        "candidate_id": "str",
+        "job_id": "str",
+        "final_score": "float | null (0..100)",
+        "semantic_cosine_raw": "float | null (-1..1)",
+        "semantic_score": "float | null (0..100)",
+        "semantic_calibration_mode": "raw_cosine_0_100 | linear_calibrated | none",
+        "semantic_provider_name": "str",
+        "lexical_fallback_score": "float | null (0..100)",
+        "semantic_method": "str",
+        "skills_score": "float | null (0..100)",
+        "experience_score": "float | null (0..100)",
+        "mandatory_requirements_score": "float | null (0..100)",
+        "matched_skills": "list[SkillMatchDetail]",
+        "missing_skills": "list[str] (confirmed missing on complete structured profiles only)",
+        "to_verify_skills": "list[str] (unmatched skills on extracted profiles)",
+        "unmet_mandatory_requirements": "list[str]",
+        "to_verify_mandatory_requirements": "list[str]",
+        "hard_rejected": "bool",
+        "hard_rejection_reasons": "list[str]",
+        "explanation": "str",
+        "warnings": "list[str]",
+        "scoring_breakdown": "dict[str, ComponentBreakdown]",
+        "experience_details": "ExperienceMatchResult | null",
+        "experience_is_estimated": "bool",
+        "internships_count": "int",
+        "candidate_is_synthetic": "bool",
+        "candidate_source_id": "str | null",
+        "candidate_analysis_version": "str | null",
+        "formula_version": "str"
+      },
+      "response_example_anonymized": {
+        "candidate_id": "cand_00001",
+        "job_id": "job_00030",
+        "final_score": 68.5,
+        "semantic_cosine_raw": 0.8157,
+        "semantic_score": 81.57,
+        "semantic_calibration_mode": "raw_cosine_0_100",
+        "semantic_provider_name": "c2_e5_shared_engine",
+        "skills_score": 33.33,
+        "experience_score": 100.0,
+        "mandatory_requirements_score": null,
+        "matched_skills": [
+          {
+            "job_skill": "Python",
+            "candidate_skill": "Python",
+            "canonical_label": "Python (computer programming)",
+            "esco_skill_id": "ccd0a1d9-afda-43d9-b901-96344886e14d",
+            "match_type": "exact",
+            "credit": 1.0,
+            "is_mandatory": true,
+            "relation_reason": "exact_match"
+          }
+        ],
+        "missing_skills": [],
+        "to_verify_skills": ["PostgreSQL", "Kubernetes"],
+        "experience_is_estimated": true,
+        "internships_count": 1,
+        "explanation": "Overall provisional score: 68.50/100. ...",
+        "warnings": ["Candidate years_experience (4.3 yrs) is approximate/estimated by C3 (reference date: 2017-04)."],
+        "formula_version": "provisional-v1"
+      },
+      "error_codes": {
+        "422": "Invalid payload or validation error",
+        "503": "Upstream unavailable (if raised)"
+      }
+    },
+    {
+      "module": "Module 4 - Matching Helper",
+      "method": "GET",
+      "path": "/api/matching/jobs/{job_id}",
+      "owner": "Reda (C4)",
+      "validation_status": "verified_docker_linux_and_live_uvicorn",
+      "parameters": [{"name": "job_id", "in": "path", "type": "str", "required": true}],
+      "response_schema": "JobOfferProfile",
+      "error_codes": {
+        "404": "Job offer not found",
+        "503": "Database unavailable"
+      }
+    },
+    {
+      "module": "Module 4 - Matching Helper",
+      "method": "GET",
+      "path": "/api/matching/candidates/{candidate_id}",
+      "owner": "Reda (C4)",
+      "validation_status": "verified_docker_linux_and_live_uvicorn",
+      "parameters": [{"name": "candidate_id", "in": "path", "type": "str", "required": true}],
+      "response_schema": "CandidateProfile (C3 enriched + DB metadata)",
+      "error_codes": {
+        "404": "Candidate not found",
+        "503": "Neither C3 file nor PostgreSQL available"
+      }
+    },
+    {
+      "module": "Module 5 - Recommendations",
+      "method": "GET",
+      "path": "/api/recommendations/{job_id}",
+      "owner": "Reda (C4)",
+      "validation_status": "verified_real_c3_and_docker_linux",
+      "c5_expected_route": "GET /api/recommendations/{job_id}?limit={top_k}",
+      "c5_compatibility": "incompatible_query_param_limit_vs_top_k",
+      "c1_frontend_compatibility": "compatible_with_reda_branch_frontend",
+      "parameters": [
+        {"name": "job_id", "in": "path", "type": "str", "required": true},
+        {"name": "top_k", "in": "query", "type": "int", "default": 10, "range": "1..200"},
+        {"name": "offset", "in": "query", "type": "int", "default": 0, "range": ">=0"},
+        {"name": "source", "in": "query", "type": "real | synthetic | both", "default": "real"},
+        {"name": "synthetic_limit", "in": "query", "type": "int | null", "range": "1..10000"},
+        {"name": "min_score", "in": "query", "type": "float | null", "range": "0..100"},
+        {"name": "exclude_hard_rejected", "in": "query", "type": "bool", "default": false}
+      ],
+      "response_schema": {
+        "job_id": "str",
+        "job_title": "str",
+        "company_name": "str | null",
+        "top_k": "int",
+        "offset": "int",
+        "source": "real | synthetic | both",
+        "total_candidates_evaluated": "int",
+        "total_candidates_eligible": "int",
+        "recommendations": "list[RecommendationItem]",
+        "warnings": "list[str]",
+        "formula_version": "str"
+      },
+      "response_example_anonymized": {
+        "job_id": "job_00030",
+        "job_title": "Software Engineer - Reno, NV",
+        "company_name": "Dispatch",
+        "top_k": 5,
+        "offset": 0,
+        "source": "real",
+        "total_candidates_evaluated": 2647,
+        "total_candidates_eligible": 2647,
+        "recommendations": [
+          {
+            "rank": 1,
+            "candidate_id": "cand_00332",
+            "category": "INFORMATION_TECHNOLOGY",
+            "years_experience": 5.0,
+            "experience_is_estimated": true,
+            "internships_count": 0,
+            "analysis_version": "c3-rules-5+f7303d1580a2",
+            "final_score": 73.52,
+            "semantic_cosine_raw": 0.817941,
+            "match": {
+              "skills_score": 62.5,
+              "matched_skills": [],
+              "missing_skills": [],
+              "to_verify_skills": ["..."],
+              "explanation": "Overall provisional score: 73.52/100. ..."
+            }
+          }
+        ],
+        "warnings": [],
+        "formula_version": "provisional-v1"
+      },
+      "error_codes": {
+        "404": "Job offer not found",
+        "422": "Invalid top_k/offset/query parameters",
+        "503": "Database unavailable"
+      }
+    }
+  ],
+  "teammate_compatibility": {
+    "c1_saad": {
+      "status": "conditional",
+      "owned_modules_on_main": ["Module 1 (jobs)", "Module 6 (interviews)", "Module 8 (tracking)"],
+      "git_conflicts": ["backend/main.py", "backend/routers/__init__.py"],
+      "notes": "frontend/src/services/api.js auto-merges cleanly. Align frontend/API_CONTRACTS.md."
+    },
+    "c2_bilal": {
+      "status": "compatible",
+      "shared_api": "src.search.get_shared_embedding_engine()",
+      "model": "intfloat/multilingual-e5-base",
+      "revision_local_cache": "d128750597153bb5987e10b1c3493a34e5a4502a",
+      "dimension": 768,
+      "max_seq_length": 512,
+      "notes": "Contrat C output ({query, results: [{candidate_id, score}]}) maps directly to C3/C4. Root requirements.txt should include requirements-search.txt for deployment."
+    },
+    "c3_yassir": {
+      "status": "compatible",
+      "input_artifact": "data/processed/resumes/candidates_enriched.json",
+      "analysis_version": "c3-rules-5+f7303d1580a2",
+      "total_profiles": 2647,
+      "empty_structured_profiles": ["cand_02504", "cand_02516", "cand_02532"],
+      "notes": "Authoritative skill_details, ESCO UUID matching, null experience != 0, estimated flag and internships preserved."
+    },
+    "c5_aymane": {
+      "status": "incompatible_contract_mismatch",
+      "checked_file": "origin/main:src/assistant/tool_contracts.py",
+      "missing_files_on_remote": ["src/assistant/adapters/http_adapter.py", "src/assistant/adapters/registry.py"],
+      "mismatches": [
+        "match_candidate expects POST /api/matching with {candidate_id, job_id}; C4 exposes POST /api/matching/compare with {candidate, job}.",
+        "recommend_candidates expects GET /api/recommendations/{job_id}?limit={top_k} (max 100); C4 exposes ?top_k={top_k} (max 200).",
+        "Score scale mismatch: C4 returns 0..100 vs legacy API_CONTRACTS.md 0..1."
+      ],
+      "recommended_minimal_fix": "Add thin compatibility alias POST /api/matching ({candidate_id, job_id}) and optional limit alias query param on GET /api/recommendations/{job_id}."
+    }
+  }
+}
