@@ -1,1 +1,1 @@
-"""FastAPI routers package."""
+"""FastAPI routers package for TalentFlow AI."""

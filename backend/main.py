@@ -10,6 +10,8 @@ from backend.routers.assistant import router as assistant_router
 from backend.routers.cv_analysis import router as cv_analysis_router
 from backend.routers.interviews import router as interviews_router
 from backend.routers.jobs import router as jobs_router
+from backend.routers.matching import router as matching_router
+from backend.routers.recommendations import router as recommendations_router
 from backend.routers.search import router as search_router
 from backend.routers.tracking import router as tracking_router
 
@@ -41,6 +43,8 @@ app.include_router(tracking_router)
 app.include_router(interviews_router)
 app.include_router(search_router)
 app.include_router(cv_analysis_router)
+app.include_router(matching_router)
+app.include_router(recommendations_router)
 app.include_router(assistant_router)
 
 
