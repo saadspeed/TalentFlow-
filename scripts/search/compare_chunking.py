@@ -80,11 +80,13 @@ def run_chunking_comparison(*, sample_per_category: int = 3, max_sample: int = 7
     sample = sample[:max_sample]
     logger.info("Échantillon stratifié : %d CV réels (%d catégories).", len(sample), len({c.category for c in sample}))
 
-    # Mode A : head_256
+    # Mode A : head_256 (adapter RÉELLEMENT max_seq_length à 256 et le vérifier)
     engine_head = E5EmbeddingEngine(max_seq_length=256, local_files_only=True)
     engine_head._model = engine._model
     engine_head._tokenizer = engine._tokenizer
     engine_head._device = engine._device
+    engine_head._model.max_seq_length = 256
+    assert int(engine_head._model.max_seq_length) == 256, "max_seq_length non appliqué pour head_256"
 
     t_h = time.perf_counter()
     embs_head = engine_head.encode_passages([c.resume_text for c in sample], batch_size=32)
@@ -96,7 +98,10 @@ def run_chunking_comparison(*, sample_per_category: int = 3, max_sample: int = 7
         [{"vector_id": i, "candidate_id": c.candidate_id, "category": c.category} for i, c in enumerate(sample)],
     )
 
-    # Mode B : full_448_64
+    # Mode B : full_448_64 (restaurer et vérifier max_seq_length=512 avant encodage)
+    engine.max_seq_length = 512
+    engine._model.max_seq_length = 512
+    assert int(engine._model.max_seq_length) == 512, "max_seq_length non restauré pour full_448_64"
     chunks_sample = engine.build_candidate_chunks(sample, max_tokens=448, overlap_tokens=64)
     cat_by_id = {c.candidate_id: c.category for c in sample}
     t_f = time.perf_counter()

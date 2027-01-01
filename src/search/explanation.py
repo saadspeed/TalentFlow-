@@ -7,7 +7,12 @@ ou discriminatoire n'est utilisé dans les explications.
 from __future__ import annotations
 
 from src.search.schemas import CandidateProfile
-from src.search.text_processing import extract_known_skills, tokenize_cv
+from src.search.text_processing import (
+    extract_known_skills,
+    skills_match_exact,
+    text_contains_skill,
+    tokenize_cv,
+)
 
 
 def build_match_explanation(
@@ -20,6 +25,13 @@ def build_match_explanation(
     max_terms: int = 6,
 ) -> tuple[str, list[str], list[str]]:
     """Construit une explication factuelle et les listes de termes/compétences correspondants.
+
+    Règles strictes :
+    - `matched_skills` contient UNIQUEMENT les compétences demandées dans la requête
+      qui sont réellement présentes et attestées dans le profil du candidat
+      (aucun remplissage artificiel avec des compétences non demandées).
+    - Les compétences niées ou simplement prévues en formation future sont exclues.
+    - Les compétences normalisées du module 3 (`candidate.skills`) sont prioritaires.
 
     Returns:
         Tuple `(explanation, matched_terms, matched_skills)`.
@@ -37,27 +49,25 @@ def build_match_explanation(
             seen_terms.add(tok)
             matched_terms.append(tok)
 
-    # Compétences techniques connues présentes dans la requête ET le CV
+    # Compétences demandées dans la requête ET réellement attestées chez le candidat
     query_skills = extract_known_skills(query)
-    doc_skills_set = set(extract_known_skills(candidate.resume_text))
-    if candidate.skills:
-        doc_skills_set.update(candidate.skills)
-    doc_skills_lower = {s.lower() for s in doc_skills_set}
-
-    matched_skills: list[str] = [s for s in query_skills if s.lower() in doc_skills_lower]
-    # Compléter avec quelques compétences présentes dans le CV si peu de correspondances directes
-    if len(matched_skills) < 5:
-        for skill in sorted(doc_skills_set):
-            if skill not in matched_skills:
-                matched_skills.append(skill)
-            if len(matched_skills) >= 5:
-                break
+    matched_skills: list[str] = []
+    for q_skill in query_skills:
+        in_structured = bool(candidate.skills) and any(
+            skills_match_exact(q_skill, cs) for cs in candidate.skills
+        )
+        in_text_attested = text_contains_skill(
+            candidate.resume_text,
+            q_skill,
+            require_attested=True,
+        )
+        if in_structured or in_text_attested:
+            if q_skill not in matched_skills:
+                matched_skills.append(q_skill)
 
     parts: list[str] = []
-    if matched_skills and query_skills:
-        direct_skills = [s for s in query_skills if s.lower() in doc_skills_lower]
-        if direct_skills:
-            parts.append(f"Correspondance sur les compétences : {', '.join(direct_skills[:max_terms])}.")
+    if matched_skills:
+        parts.append(f"Correspondance attestée sur les compétences : {', '.join(matched_skills[:max_terms])}.")
 
     if not parts and matched_terms:
         parts.append(f"Termes communs identifiés : {', '.join(matched_terms[:max_terms])}.")
@@ -70,6 +80,6 @@ def build_match_explanation(
         parts.append("Bonne pertinence lexicale (BM25).")
 
     if not parts:
-        parts.append("Pertinence estimée par similarité globale avec la requête.")
+        parts.append("Pertinence relative estimée par similarité globale avec la requête.")
 
     return " ".join(parts), matched_terms[:max_terms], matched_skills[:max_terms]

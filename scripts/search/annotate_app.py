@@ -44,14 +44,32 @@ ANNOTATION_FIELDNAMES = [
 ]
 
 
-def _extract_relevant_excerpts(query: str, resume_text: str, *, max_excerpts: int = 3, window: int = 240) -> list[str]:
-    """Extrait les passages du CV les plus informatifs vis-à-vis de la requête."""
+def _extract_relevant_excerpts(
+    query: str,
+    resume_text: str,
+    *,
+    query_id: str | None = None,
+    max_excerpts: int = 4,
+    window: int = 240,
+) -> list[str]:
+    """Extrait les passages bilingues FR/EN du CV les plus informatifs vis-à-vis de la requête."""
     if not resume_text or not resume_text.strip():
         return ["(Texte du CV indisponible)"]
 
+    # Masquage supplémentaire de sécurité sur les motifs email/URL/téléphone
     clean_text = re.sub(r"\s+", " ", resume_text).strip()
+    clean_text = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]", clean_text)
+
     terms = [t for t in tokenize_cv(query, include_phrases=False, drop_query_stopwords=True) if len(t) >= 2]
-    unique_terms = list(dict.fromkeys(terms))
+    # Enrichir avec les concepts bilingues FR/EN si `query_id` est fourni (corrige Q20 FR->EN)
+    if query_id:
+        try:
+            from scripts.search.ai_assisted_eval import QUERY_CONCEPTS
+
+            terms.extend(QUERY_CONCEPTS.get(query_id, ()))
+        except Exception:
+            pass
+    unique_terms = list(dict.fromkeys(normalize_text(t) for t in terms if len(str(t).strip()) >= 2))
 
     excerpts: list[str] = []
     used_ranges: list[tuple[int, int]] = []
@@ -60,12 +78,12 @@ def _extract_relevant_excerpts(query: str, resume_text: str, *, max_excerpts: in
     for term in unique_terms:
         if len(excerpts) >= max_excerpts:
             break
-        pos = lower_norm.find(term)
-        if pos == -1:
+        match = re.search(r"(?<![a-z0-9_])" + re.escape(term) + r"(?![a-z0-9_])", lower_norm)
+        if not match:
             continue
+        pos = match.start()
         start = max(0, pos - window // 2)
         end = min(len(clean_text), pos + window)
-        # Éviter les extraits qui se chevauchent fortement
         if any(not (end < s or start > e) for s, e in used_ranges):
             continue
         used_ranges.append((start, end))
@@ -73,7 +91,6 @@ def _extract_relevant_excerpts(query: str, resume_text: str, *, max_excerpts: in
         suffix = "…" if end < len(clean_text) else ""
         excerpts.append(f"{prefix}{clean_text[start:end].strip()}{suffix}")
 
-    # Toujours inclure le début du CV (souvent titre / résumé / expérience récente)
     if not excerpts or (len(excerpts) < max_excerpts and all(s > 180 for s, _ in used_ranges)):
         head = clean_text[:360].strip()
         if len(clean_text) > 360:
@@ -155,7 +172,7 @@ def create_app(
                     "category": category,
                     "matched_skills": matched_skills,
                     "other_skills": other_skills,
-                    "excerpts": _extract_relevant_excerpts(row["query"], resume_text),
+                    "excerpts": _extract_relevant_excerpts(row["query"], resume_text, query_id=row["query_id"]),
                     "relevance": int(rel) if is_done else None,
                     "justification": row.get("justification", ""),
                     "annotation_source": src,

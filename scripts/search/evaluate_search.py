@@ -225,6 +225,13 @@ def main() -> None:
     # Export du fichier d'annotation humaine (vierge de labels)
     ann_path = export_annotation_template(service, queries, out_dir / "annotations_template.csv")
 
+    # Mesure explicite de la latence à froid avant les sweeps à chaud
+    cold_warmup_ms = 0.0
+    if service.faiss_ready:
+        t_cold = time.perf_counter()
+        service.search_detailed("warmup python sql", top_k=1, mode="semantic")
+        cold_warmup_ms = round((time.perf_counter() - t_cold) * 1000.0, 2)
+
     alpha_sweep: list[dict[str, Any]] = []
     best_alpha = DEFAULT_CONFIG.default_alpha
     if service.faiss_ready:
@@ -273,6 +280,8 @@ def main() -> None:
         "num_queries_val": len(val_queries),
         "num_queries_test": len(test_queries),
         "faiss_ready": service.faiss_ready,
+        "cold_warmup_ms": cold_warmup_ms,
+        "latency_note": "Les latences de validation et test sont mesurées à chaud après préchauffage du modèle E5.",
         "selected_alpha_from_val": best_alpha,
         "alpha_sweep_validation": alpha_sweep,
         "test_comparison": test_results,

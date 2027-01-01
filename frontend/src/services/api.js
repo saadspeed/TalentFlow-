@@ -25,7 +25,11 @@ async function requestJson(url, options = {}) {
     let detail = `Erreur HTTP ${response.status}`
     try {
       const body = await response.json()
-      if (body?.detail) detail = body.detail
+      if (Array.isArray(body?.detail)) {
+        detail = body.detail.map((d) => d.msg || JSON.stringify(d)).join(' · ')
+      } else if (body?.detail) {
+        detail = body.detail
+      }
     } catch {
       // Ignore non-JSON error body
     }
@@ -47,10 +51,27 @@ export async function fetchCandidates({ limit = 20, offset = 0 } = {}) {
   return requestJson(`/api/candidates?limit=${safeLimit}&offset=${safeOffset}`)
 }
 
-export async function fetchJobs({ limit = 20, offset = 0 } = {}) {
+export async function fetchJobs({ limit = 20, offset = 0, status, search } = {}) {
   const safeLimit = Math.min(Math.max(1, limit), 100)
   const safeOffset = Math.max(0, offset)
-  return requestJson(`/api/jobs?limit=${safeLimit}&offset=${safeOffset}`)
+  const params = new URLSearchParams({
+    limit: String(safeLimit),
+    offset: String(safeOffset),
+  })
+  if (status) params.set('status', status)
+  if (search && search.trim()) params.set('search', search.trim())
+  return requestJson(`/api/jobs?${params.toString()}`)
+}
+
+export async function fetchJobById(jobId) {
+  return requestJson(`/api/jobs/${encodeURIComponent(jobId)}`)
+}
+
+export async function updateJobStatus(jobId, status) {
+  return requestJson(`/api/jobs/${encodeURIComponent(jobId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
 }
 
 export async function checkBackendConnectivity() {
@@ -190,34 +211,41 @@ export function fetchJobRecommendations({ jobId, limit = 10 }) {
   })
 }
 
-export function generateInterviewGuide({ jobId, candidateId, interviewType }) {
-  return callFutureEndpoint({
-    endpoint: '/api/interviews/generate',
+export function generateInterviewGuide({
+  jobId,
+  candidateId,
+  interviewType = 'technical',
+  language = 'fr',
+  questionCount = 5,
+}) {
+  return requestJson('/api/interviews/generate', {
     method: 'POST',
-    body: {
+    body: JSON.stringify({
       job_id: jobId,
       candidate_id: candidateId,
       interview_type: interviewType,
-    },
-    expectedPayload: {
-      job_id: jobId,
-      candidate_id: candidateId,
-      interview_type: 'technique',
-    },
-    expectedResponse: {
-      categories: [
-        {
-          name: 'Compétences techniques',
-          questions: [
-            {
-              question: 'Comment concevez-vous une API REST performante sous FastAPI ?',
-              evaluation_criteria: 'Clarté sur la validation, les statuts HTTP et la gestion DB.',
-            },
-          ],
-        },
-      ],
-    },
+      language,
+      question_count: Number(questionCount),
+    }),
   })
+}
+
+export function fetchInterviewsHistory({ jobId, candidateId, limit = 20, offset = 0 } = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  })
+  if (jobId) params.set('job_id', jobId)
+  if (candidateId) params.set('candidate_id', candidateId)
+  return requestJson(`/api/interviews?${params.toString()}`)
+}
+
+export function fetchInterviewById(interviewId) {
+  return requestJson(`/api/interviews/${encodeURIComponent(interviewId)}`)
+}
+
+export function checkInterviewsLLMHealth() {
+  return requestJson('/api/interviews/health')
 }
 
 export function askHrAssistant({ message, history = [], sessionId = null }) {
@@ -297,32 +325,51 @@ export async function extractAssistantImageText(imageFile) {
   return response.json()
 }
 
-export function fetchTrackingPipeline({ jobId } = {}) {
-  const qs = jobId ? `?job_id=${encodeURIComponent(jobId)}` : ''
+export function fetchTrackingPipeline({ jobId, stage, search, limit = 100, offset = 0 } = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  })
+  if (jobId) params.set('job_id', jobId)
+  if (stage) params.set('stage', stage)
+  if (search && search.trim()) params.set('search', search.trim())
   return callFutureEndpoint({
-    endpoint: `/api/tracking${qs}`,
+    endpoint: `/api/tracking?${params.toString()}`,
     method: 'GET',
-    expectedPayload: { query_param: 'job_id (optionnel)' },
+    expectedPayload: { query_param: 'job_id, stage, search, limit, offset' },
     expectedResponse: {
+      total: 1,
       applications: [
         {
-          application_id: 'app_0001',
+          application_id: 'app_00001',
           job_id: 'job_00001',
-          candidate_id: 'cand_00012',
-          stage: 'prescreening',
-          updated_at: '2026-12-27T10:00:00Z',
+          candidate_id: 'cand_00001',
+          stage: 'received',
+          updated_at: '2026-12-30T12:00:00Z',
         },
       ],
     },
   })
 }
 
+export function createApplication({ candidateId, jobId }) {
+  return requestJson('/api/tracking', {
+    method: 'POST',
+    body: JSON.stringify({ candidate_id: candidateId, job_id: jobId }),
+  })
+}
+
+export function fetchApplicationById(applicationId) {
+  return requestJson(`/api/tracking/${encodeURIComponent(applicationId)}`)
+}
+
+export function fetchApplicationHistory(applicationId) {
+  return requestJson(`/api/tracking/${encodeURIComponent(applicationId)}/history`)
+}
+
 export function updateTrackingStage({ applicationId, stage }) {
-  return callFutureEndpoint({
-    endpoint: `/api/tracking/${encodeURIComponent(applicationId)}`,
+  return requestJson(`/api/tracking/${encodeURIComponent(applicationId)}`, {
     method: 'PATCH',
-    body: { stage },
-    expectedPayload: { stage: 'interview' },
-    expectedResponse: { application_id: applicationId, stage },
+    body: JSON.stringify({ stage }),
   })
 }

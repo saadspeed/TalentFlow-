@@ -42,18 +42,19 @@ def build_fair_pool(
     output_csv: Path | None = None,
     stats_json: Path | None = None,
     candidates_per_query: int = 5,
-    alpha: float = 0.85,
+    pool_mode: str = "round_robin",
+    alpha: float = DEFAULT_CONFIG.default_alpha,
     seed: int = 42,
     force: bool = False,
 ) -> dict[str, Any]:
-    out_csv = output_csv or (DEFAULT_CONFIG.reports_dir / "annotations_human.csv")
-    out_stats = stats_json or (DEFAULT_CONFIG.reports_dir / "annotation_pool_stats.json")
+    out_csv = output_csv or (DEFAULT_CONFIG.reports_dir / ("annotations_human_union.csv" if pool_mode == "union" else "annotations_human.csv"))
+    out_stats = stats_json or (DEFAULT_CONFIG.reports_dir / ("annotation_pool_union_stats.json" if pool_mode == "union" else "annotation_pool_stats.json"))
     qpath = queries_path or (DEFAULT_CONFIG.project_root / "docs" / "search" / "benchmark_queries.json")
 
     if out_csv.exists() and not force:
         raise FileExistsError(
-            f"{out_csv} existe déjà (pour protéger vos annotations). "
-            "Utilisez --force uniquement si vous voulez réinitialiser le fichier."
+            f"{out_csv} existe déjà (protection des annotations existantes). "
+            "Utilisez --force uniquement pour créer un nouveau fichier explicitement."
         )
 
     queries = json.loads(qpath.read_text(encoding="utf-8"))
@@ -61,7 +62,7 @@ def build_fair_pool(
     service.embedding_engine.local_files_only = True
 
     rng = random.Random(seed)
-    engine_names = ["bm25", "semantic", "hybrid"]
+    engine_names = ["bm25", "semantic", "hybrid", "rrf"]
     rows: list[dict[str, str]] = []
     source_counts: Counter[str] = Counter()
     overlap_counts: Counter[int] = Counter()
@@ -70,59 +71,62 @@ def build_fair_pool(
     for q_idx, q in enumerate(queries):
         qid = q["query_id"]
         qtext = q["query"]
+        qsplit = q.get("split", "unknown")
 
-        bm25_ids = [
-            r.candidate_id
-            for r in service.search_detailed(qtext, top_k=10, mode="bm25").results
-        ]
-        sem_ids = [
-            r.candidate_id
-            for r in service.search_detailed(qtext, top_k=10, mode="semantic").results
-        ]
-        hyb_ids = [
-            r.candidate_id
-            for r in service.search_detailed(qtext, top_k=10, mode="hybrid", alpha=alpha).results
-        ]
+        bm25_ids = [r.candidate_id for r in service.search_detailed(qtext, top_k=10, mode="bm25").results]
+        sem_ids = [r.candidate_id for r in service.search_detailed(qtext, top_k=10, mode="semantic").results]
+        hyb_ids = [r.candidate_id for r in service.search_detailed(qtext, top_k=10, mode="hybrid", fusion_method="weighted", alpha=alpha).results]
+        rrf_ids = [r.candidate_id for r in service.search_detailed(qtext, top_k=10, mode="hybrid", fusion_method="rrf", alpha=alpha).results]
 
-        lists = {"bm25": bm25_ids, "semantic": sem_ids, "hybrid": hyb_ids}
-        # Rotation du moteur prioritaire selon la requête pour éliminer tout biais
-        rotated = engine_names[q_idx % 3 :] + engine_names[: q_idx % 3]
-
+        lists = {"bm25": bm25_ids, "semantic": sem_ids, "hybrid": hyb_ids, "rrf": rrf_ids}
         selected: list[str] = []
         selected_set: set[str] = set()
-        rank_ptr = 0
-        while len(selected) < candidates_per_query and rank_ptr < 10:
-            for eng in rotated:
-                cand_list = lists[eng]
-                if rank_ptr < len(cand_list):
-                    cid = cand_list[rank_ptr]
+
+        if pool_mode == "union":
+            # Union EXACTE des Top-K de tous les 4 moteurs (couverture 100 % des Top-K)
+            for eng in engine_names:
+                for cid in lists[eng][:candidates_per_query]:
                     if cid not in selected_set:
                         selected.append(cid)
                         selected_set.add(cid)
-                        if len(selected) >= candidates_per_query:
-                            break
-            rank_ptr += 1
+        else:
+            # Tourniquet équilibré borné à `candidates_per_query`
+            rotated = engine_names[q_idx % 4 :] + engine_names[: q_idx % 4]
+            rank_ptr = 0
+            while len(selected) < candidates_per_query and rank_ptr < 10:
+                for eng in rotated:
+                    cand_list = lists[eng]
+                    if rank_ptr < len(cand_list):
+                        cid = cand_list[rank_ptr]
+                        if cid not in selected_set:
+                            selected.append(cid)
+                            selected_set.add(cid)
+                            if len(selected) >= candidates_per_query:
+                                break
+                rank_ptr += 1
 
-        # Compter dans quels Top-5 apparaît chaque candidat du pool
-        bm25_top5 = set(bm25_ids[:5])
-        sem_top5 = set(sem_ids[:5])
-        hyb_top5 = set(hyb_ids[:5])
+        bm25_top5 = set(bm25_ids[:candidates_per_query])
+        sem_top5 = set(sem_ids[:candidates_per_query])
+        hyb_top5 = set(hyb_ids[:candidates_per_query])
+        rrf_top5 = set(rrf_ids[:candidates_per_query])
         for cid in selected:
-            in_engines = int(cid in bm25_top5) + int(cid in sem_top5) + int(cid in hyb_top5)
+            in_engines = int(cid in bm25_top5) + int(cid in sem_top5) + int(cid in hyb_top5) + int(cid in rrf_top5)
             overlap_counts[in_engines] += 1
             if cid in bm25_top5:
-                source_counts["bm25_top5"] += 1
+                source_counts["bm25_topk"] += 1
             if cid in sem_top5:
-                source_counts["semantic_top5"] += 1
+                source_counts["semantic_topk"] += 1
             if cid in hyb_top5:
-                source_counts["hybrid_top5"] += 1
+                source_counts["hybrid_topk"] += 1
+            if cid in rrf_top5:
+                source_counts["rrf_topk"] += 1
 
-        # Mélange aléatoire déterministe : annotation strictement en aveugle
         rng.shuffle(selected)
         for cid in selected:
             rows.append(
                 {
                     "query_id": qid,
+                    "split": qsplit,
                     "query": qtext,
                     "candidate_id": cid,
                     "relevance": "",
@@ -134,22 +138,17 @@ def build_fair_pool(
         per_query_stats.append(
             {
                 "query_id": qid,
+                "split": qsplit,
                 "pool_size": len(selected),
-                "bm25_top5_covered": len(selected_set & bm25_top5),
-                "semantic_top5_covered": len(selected_set & sem_top5),
-                "hybrid_top5_covered": len(selected_set & hyb_top5),
+                "bm25_topk_covered": len(selected_set & bm25_top5),
+                "semantic_topk_covered": len(selected_set & sem_top5),
+                "hybrid_topk_covered": len(selected_set & hyb_top5),
+                "rrf_topk_covered": len(selected_set & rrf_top5),
             }
         )
 
     out_csv.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = [
-        "query_id",
-        "query",
-        "candidate_id",
-        "relevance",
-        "justification",
-        "annotation_source",
-    ]
+    fieldnames = ["query_id", "split", "query", "candidate_id", "relevance", "justification", "annotation_source"]
     with out_csv.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
@@ -157,41 +156,43 @@ def build_fair_pool(
 
     stats = {
         "output_csv": str(out_csv),
+        "pool_mode": pool_mode,
         "num_queries": len(queries),
-        "candidates_per_query": candidates_per_query,
+        "candidates_per_query_k": candidates_per_query,
         "total_pairs": len(rows),
         "alpha_hybrid": alpha,
         "seed": seed,
         "pool_coverage_counts": dict(source_counts),
-        "candidates_in_k_engines_top5": {str(k): v for k, v in sorted(overlap_counts.items())},
-        "avg_top5_coverage_per_query": {
-            "bm25": round(sum(x["bm25_top5_covered"] for x in per_query_stats) / len(per_query_stats), 2),
-            "semantic": round(sum(x["semantic_top5_covered"] for x in per_query_stats) / len(per_query_stats), 2),
-            "hybrid": round(sum(x["hybrid_top5_covered"] for x in per_query_stats) / len(per_query_stats), 2),
+        "candidates_in_k_engines_topk": {str(k): v for k, v in sorted(overlap_counts.items())},
+        "avg_topk_coverage_per_query": {
+            "bm25": round(sum(x["bm25_topk_covered"] for x in per_query_stats) / len(per_query_stats), 2),
+            "semantic": round(sum(x["semantic_topk_covered"] for x in per_query_stats) / len(per_query_stats), 2),
+            "hybrid": round(sum(x["hybrid_topk_covered"] for x in per_query_stats) / len(per_query_stats), 2),
+            "rrf": round(sum(x["rrf_topk_covered"] for x in per_query_stats) / len(per_query_stats), 2),
         },
         "recall_limitation": (
-            "Le pool couvre 5 candidats par requête (150 paires sur 2 647 × 30 = 79 410 paires possibles). "
-            "Le Recall@5 calculé sur ces annotations est un Recall@5 relatif au pool annoté "
-            "(borne supérieure par rapport aux pertinents identifiés dans le pool), et non un Recall@5 "
-            "exhaustif sur l'ensemble des 2 647 CV."
+            "Le Recall@K calculé sur ce pool reste un Recall@K relatif au pool annoté "
+            "(borne supérieure locale) et non un Recall@K exhaustif sur les 2 647 CV."
         ),
         "per_query": per_query_stats,
     }
     out_stats.write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
-    logger.info("Pool équitable généré : %d paires dans %s", len(rows), out_csv)
+    logger.info("Pool (%s) généré : %d paires dans %s", pool_mode, len(rows), out_csv)
     return stats
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Construire un pool équitable de 150 paires à annoter.")
+    parser = argparse.ArgumentParser(description="Construire un pool équitable de paires à annoter.")
     parser.add_argument("--candidates-per-query", type=int, default=5)
-    parser.add_argument("--alpha", type=float, default=0.85)
+    parser.add_argument("--mode", choices=["round_robin", "union"], default="union")
+    parser.add_argument("--alpha", type=float, default=DEFAULT_CONFIG.default_alpha)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--force", action="store_true", help="Écraser un fichier existant.")
     args = parser.parse_args()
 
     stats = build_fair_pool(
         candidates_per_query=args.candidates_per_query,
+        pool_mode=args.mode,
         alpha=args.alpha,
         seed=args.seed,
         force=args.force,

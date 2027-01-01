@@ -148,7 +148,7 @@ def load_candidates_from_postgres() -> list[CandidateProfile]:
         raise RuntimeError(f"Module backend.database indisponible : {exc}") from exc
 
     query = """
-        SELECT candidate_id, source_dataset, category, resume_text
+        SELECT candidate_id, source_id, source_dataset, category, resume_text
         FROM candidates
         ORDER BY candidate_id
     """
@@ -161,18 +161,21 @@ def load_candidates_from_postgres() -> list[CandidateProfile]:
     for row in rows:
         if isinstance(row, dict):
             cid = str(row["candidate_id"])
+            source_id = str(row["source_id"]) if row.get("source_id") is not None else None
             source_dataset = row.get("source_dataset")
             category = normalize_category_value(row.get("category"))
             resume_text = row.get("resume_text") or ""
         else:
-            cid, source_dataset, raw_cat, resume_text = row
+            cid, raw_source_id, source_dataset, raw_cat, resume_text = row
             cid = str(cid)
+            source_id = str(raw_source_id) if raw_source_id is not None else None
             category = normalize_category_value(raw_cat)
             resume_text = resume_text or ""
 
         candidates.append(
             CandidateProfile(
                 candidate_id=cid,
+                source_id=source_id,
                 source_dataset=source_dataset,
                 category=category,
                 resume_text=str(resume_text),
@@ -213,14 +216,31 @@ def load_candidates(
 
 
 def dataset_fingerprint(candidates: list[CandidateProfile]) -> dict[str, Any]:
-    """Calcule une empreinte légère du corpus pour détecter les index obsolètes."""
+    """Calcule une empreinte SHA-256 déterministe sur le contenu réel du corpus.
+
+    Inclut pour chaque candidat (trié par `candidate_id`) :
+    - `candidate_id`, `category`, `source_dataset`, `source_id`
+    - le hash SHA-256 du texte intégral du CV (`resume_text`)
+    - les champs enrichis optionnels du module 3 (`skills`, `years_experience`,
+      `education`, `job_titles`).
+    """
     import hashlib
 
     h = hashlib.sha256()
-    for cand in candidates:
-        h.update(cand.candidate_id.encode("utf-8"))
-        h.update(b"|")
-        h.update(str(len(cand.resume_text)).encode("utf-8"))
+    for cand in sorted(candidates, key=lambda c: c.candidate_id):
+        text_hash = hashlib.sha256((cand.resume_text or "").encode("utf-8")).hexdigest()
+        record = {
+            "candidate_id": cand.candidate_id,
+            "category": cand.category or "",
+            "source_dataset": cand.source_dataset or "",
+            "source_id": cand.source_id or "",
+            "resume_sha256": text_hash,
+            "skills": sorted(str(s) for s in cand.skills) if cand.skills else [],
+            "years_experience": cand.years_experience,
+            "education": sorted(str(e) for e in cand.education) if cand.education else [],
+            "job_titles": sorted(str(t) for t in cand.job_titles) if cand.job_titles else [],
+        }
+        h.update(json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         h.update(b"\n")
     return {
         "num_candidates": len(candidates),

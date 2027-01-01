@@ -78,7 +78,29 @@ class CandidateSearchService:
 
     def _try_load_faiss(self) -> bool:
         try:
-            self.faiss_manager.load(self.config.models_dir)
+            from src.search.data_loader import dataset_fingerprint
+
+            fp = dataset_fingerprint(self._candidates)
+            self.faiss_manager.load(
+                self.config.models_dir,
+                expected_model_name=self.config.embedding_model_name,
+                expected_corpus_sha256=fp["corpus_sha256"],
+                strict=True,
+            )
+            stale, reasons = self.faiss_manager.is_stale(
+                expected_model_name=self.config.embedding_model_name,
+                expected_dim=self.config.embedding_dim,
+                expected_num_candidates=fp["num_candidates"],
+                expected_corpus_sha256=fp["corpus_sha256"],
+            )
+            if stale:
+                logger.error(
+                    "Index FAISS refusé car obsolète : %s "
+                    "Reconstruisez avec `python -m scripts.search.build_index`.",
+                    " | ".join(reasons),
+                )
+                self._faiss_loaded = False
+                return False
             self._faiss_loaded = True
             return True
         except FileNotFoundError as exc:

@@ -115,8 +115,16 @@ class FAISSIndexManager:
             "metadata": metadata_path,
         }
 
-    def load(self, models_dir: Path | str | None = None, *, load_embeddings: bool = False) -> None:
-        """Recharge un index FAISS sauvegardé et valide son intégrité."""
+    def load(
+        self,
+        models_dir: Path | str | None = None,
+        *,
+        load_embeddings: bool = False,
+        expected_model_name: str | None = None,
+        expected_corpus_sha256: str | None = None,
+        strict: bool = True,
+    ) -> None:
+        """Recharge un index FAISS sauvegardé et valide son intégrité complète."""
         in_dir = Path(models_dir) if models_dir else self.config.models_dir
         index_path = in_dir / "faiss.index"
         embeddings_path = in_dir / "embeddings.npy"
@@ -134,10 +142,17 @@ class FAISSIndexManager:
         mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 
+        if not isinstance(mapping, list):
+            raise ValueError("mapping.json invalide : une liste JSON est attendue.")
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata.json invalide : un objet JSON est attendue.")
         if index.ntotal != len(mapping):
             raise ValueError(
                 f"Index FAISS corrompu : {index.ntotal} vecteurs vs {len(mapping)} entrées dans mapping.json."
             )
+        for i, item in enumerate(mapping):
+            if not isinstance(item, dict) or not str(item.get("candidate_id") or "").strip():
+                raise ValueError(f"Entrée mapping.json invalide à l'index {i} : candidate_id manquant.")
         if int(index.d) != self.dimension:
             raise ValueError(
                 f"Dimension de l'index incompatible : {index.d} (attendue : {self.dimension})."
@@ -150,6 +165,22 @@ class FAISSIndexManager:
             raise ValueError(
                 f"Métadonnées incompatibles : num_vectors={metadata['num_vectors']} vs index.ntotal={index.ntotal}."
             )
+        if strict:
+            if metadata.get("schema_version") != self.config.index_schema_version:
+                raise ValueError(
+                    f"Version de schéma incompatible : {metadata.get('schema_version')} "
+                    f"(attendue : {self.config.index_schema_version})."
+                )
+            exp_model = expected_model_name or self.config.embedding_model_name
+            if metadata.get("model_name") != exp_model:
+                raise ValueError(
+                    f"Modèle incompatible dans metadata.json : {metadata.get('model_name')} "
+                    f"(attendu : {exp_model})."
+                )
+            if expected_corpus_sha256 is not None and metadata.get("corpus_sha256") != expected_corpus_sha256:
+                raise ValueError(
+                    "Index FAISS obsolète : l'empreinte SHA-256 du corpus ne correspond plus."
+                )
 
         self.index = index
         self.mapping = mapping
@@ -222,39 +253,38 @@ class FAISSIndexManager:
         norm_category = normalize_category_value(category)
         allowed_set = set(allowed_candidate_ids) if allowed_candidate_ids is not None else None
 
-        # Lorsque des filtres sont actifs ou que des CV ont plusieurs segments,
-        # on récupère tous les vecteurs pour garantir un Top K exact sans perte.
+        # Expansion progressive afin de garantir `top_k` candidats UNIQUES même en
+        # mode multi-segments (lorsqu'un CV possède de nombreux segments).
         n_total = self.index.ntotal
         has_filter = norm_category is not None or allowed_set is not None
-        if has_filter:
-            n_fetch = n_total
-        else:
-            n_fetch = min(n_total, max(top_k * 4, 100))
-
-        scores, indices = self.index.search(np.ascontiguousarray(q, dtype=np.float32), n_fetch)
+        q_arr = np.ascontiguousarray(q, dtype=np.float32)
 
         best_by_candidate: dict[str, float] = {}
-        for score, idx in zip(scores[0], indices[0]):
-            if idx < 0 or idx >= len(self.mapping):
-                continue
-            meta = self.mapping[int(idx)]
-            cid = str(meta["candidate_id"])
-            if allowed_set is not None and cid not in allowed_set:
-                continue
-            if norm_category is not None and normalize_category_value(meta.get("category")) != norm_category:
-                continue
+        n_fetch = n_total if has_filter else min(n_total, max(top_k * 4, 100))
 
-            val = float(score)
-            if not np.isfinite(val):
-                val = 0.0
-            # Agrégation MAX entre les segments d'un même CV
-            prev = best_by_candidate.get(cid)
-            if prev is None or val > prev:
-                best_by_candidate[cid] = val
+        while True:
+            scores, indices = self.index.search(q_arr, n_fetch)
+            best_by_candidate.clear()
+            for score, idx in zip(scores[0], indices[0]):
+                if idx < 0 or idx >= len(self.mapping):
+                    continue
+                meta = self.mapping[int(idx)]
+                cid = str(meta["candidate_id"])
+                if allowed_set is not None and cid not in allowed_set:
+                    continue
+                if norm_category is not None and normalize_category_value(meta.get("category")) != norm_category:
+                    continue
 
-            # Early stop uniquement sans filtre lorsque nous avons assez de candidats distincts
-            if not has_filter and len(best_by_candidate) >= top_k and n_fetch == n_total:
+                val = float(score)
+                if not np.isfinite(val):
+                    val = 0.0
+                prev = best_by_candidate.get(cid)
+                if prev is None or val > prev:
+                    best_by_candidate[cid] = val
+
+            if len(best_by_candidate) >= top_k or n_fetch >= n_total:
                 break
+            n_fetch = min(n_total, n_fetch * 2)
 
         ranked = sorted(best_by_candidate.items(), key=lambda item: (-item[1], item[0]))
         return ranked[:top_k]

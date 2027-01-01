@@ -24,8 +24,10 @@ import { useDemoMode } from '../contexts/DemoModeContext'
 import {
   ApiNotReadyError,
   createJobOffer,
+  fetchJobById,
   fetchJobs,
   updateJobOffer,
+  updateJobStatus,
 } from '../services/api'
 
 const PAGE_SIZE = 20
@@ -51,10 +53,15 @@ export default function Jobs() {
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   const [selectedJob, setSelectedJob] = useState(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [statusUpdating, setStatusUpdating] = useState(false)
+  const [detailFeedback, setDetailFeedback] = useState('')
+
   const [formOpen, setFormOpen] = useState(() => searchParams.get('create') === '1')
   const [editingJobId, setEditingJobId] = useState(null)
   const [form, setForm] = useState(initialForm)
@@ -67,7 +74,12 @@ export default function Jobs() {
     setLoading(true)
     setError('')
     try {
-      const res = await fetchJobs({ limit: PAGE_SIZE, offset })
+      const res = await fetchJobs({
+        limit: PAGE_SIZE,
+        offset,
+        status: statusFilter || undefined,
+        search: query.trim() || undefined,
+      })
       setJobs(res.data || [])
       setTotal(res.total ?? 0)
     } catch (err) {
@@ -75,11 +87,16 @@ export default function Jobs() {
     } finally {
       setLoading(false)
     }
-  }, [offset])
+  }, [offset, query, statusFilter])
 
   useEffect(() => {
     let active = true
-    fetchJobs({ limit: PAGE_SIZE, offset })
+    fetchJobs({
+      limit: PAGE_SIZE,
+      offset,
+      status: statusFilter || undefined,
+      search: query.trim() || undefined,
+    })
       .then((res) => {
         if (!active) return
         setJobs(res.data || [])
@@ -95,23 +112,28 @@ export default function Jobs() {
     return () => {
       active = false
     }
-  }, [offset])
+  }, [offset, query, statusFilter])
 
   const combinedJobs = useMemo(() => {
     if (!demoMode || offset > 0) return jobs
     return [...demoJobs, ...jobs]
   }, [demoMode, demoJobs, jobs, offset])
 
-  const filteredJobs = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return combinedJobs
-    return combinedJobs.filter(
-      (j) =>
-        j.job_title?.toLowerCase().includes(q) ||
-        j.company_name?.toLowerCase().includes(q) ||
-        j.job_id?.toLowerCase().includes(q)
-    )
-  }, [combinedJobs, query])
+  async function openDetailDrawer(job) {
+    setSelectedJob(job)
+    setDetailFeedback('')
+    if (job.isDemo) return
+
+    setDetailLoading(true)
+    try {
+      const fullJob = await fetchJobById(job.job_id)
+      setSelectedJob(fullJob)
+    } catch (err) {
+      setDetailFeedback(err.message || 'Impossible de charger le détail complet.')
+    } finally {
+      setDetailLoading(false)
+    }
+  }
 
   function openCreateDrawer() {
     setEditingJobId(null)
@@ -122,19 +144,29 @@ export default function Jobs() {
     setFormOpen(true)
   }
 
-  function openEditDrawer(job) {
+  async function openEditDrawer(job) {
     setEditingJobId(job.job_id)
-    setForm({
-      job_title: job.job_title || '',
-      company_name: job.company_name || '',
-      location: job.location || '',
-      contract_type: job.contract_type || 'CDI',
-      job_description: job.job_description || '',
-    })
     setFormErrors({})
     setApiNotice(null)
     setSubmitSuccess('')
     setSelectedJob(null)
+
+    let source = job
+    if (!job.isDemo && !job.job_description) {
+      try {
+        source = await fetchJobById(job.job_id)
+      } catch {
+        // Fallback to summary fields if detail fetch fails
+      }
+    }
+
+    setForm({
+      job_title: source.job_title || '',
+      company_name: source.company_name || '',
+      location: source.location || '',
+      contract_type: source.contract_type || 'CDI',
+      job_description: source.job_description || '',
+    })
     setFormOpen(true)
   }
 
@@ -154,8 +186,8 @@ export default function Jobs() {
     if (form.company_name.trim().length < 2) {
       errs.company_name = 'Le nom de l’entreprise est requis.'
     }
-    if (form.job_description.trim().length < 30) {
-      errs.job_description = 'Décrivez les missions et compétences attendues (min. 30 caractères).'
+    if (form.job_description.trim().length < 20) {
+      errs.job_description = 'Décrivez les missions et compétences attendues (min. 20 caractères).'
     }
     setFormErrors(errs)
     return Object.keys(errs).length === 0
@@ -175,30 +207,20 @@ export default function Jobs() {
           setSubmitSuccess(`Offre de démonstration ${editingJobId} mise à jour localement.`)
           return
         }
-        await updateJobOffer(editingJobId, form)
-        setSubmitSuccess(`L’offre ${editingJobId} a été mise à jour.`)
+        const updated = await updateJobOffer(editingJobId, form)
+        setSubmitSuccess(`L’offre ${updated.job_id} a été mise à jour dans PostgreSQL.`)
       } else {
-        await createJobOffer(form)
-        setSubmitSuccess('L’offre a été enregistrée en base avec succès.')
+        const created = await createJobOffer(form)
+        setSubmitSuccess(`L’offre ${created.job_id} a été créée dans PostgreSQL.`)
+        setOffset(0)
       }
       await reloadJobs()
     } catch (err) {
-      if (err instanceof ApiNotReadyError) {
-        if (demoMode) {
-          if (editingJobId) {
-            const created = addDemoJob({ ...form, cloned_from: editingJobId })
-            setSubmitSuccess(
-              `[Mode Démo] Copie locale créée (${created.job_id}) car PUT /api/jobs/{id} n’est pas encore déployé.`
-            )
-          } else {
-            const created = addDemoJob(form)
-            setSubmitSuccess(
-              `[Mode Démo] Offre ${created.job_id} créée localement pour tester le parcours RH (non persistée en base PostgreSQL).`
-            )
-          }
-        } else {
-          setApiNotice(err)
-        }
+      if (err instanceof ApiNotReadyError && demoMode) {
+        const created = addDemoJob(form)
+        setSubmitSuccess(`[Mode Démo] Offre ${created.job_id} créée localement.`)
+      } else if (err instanceof ApiNotReadyError) {
+        setApiNotice(err)
       } else {
         setFormErrors({ submit: err.message })
       }
@@ -207,9 +229,25 @@ export default function Jobs() {
     }
   }
 
-  function handleDemoStatusChange(jobId, status) {
-    updateDemoJob(jobId, { status })
-    setSelectedJob((prev) => (prev && prev.job_id === jobId ? { ...prev, status } : prev))
+  async function handleStatusChange(job, nextStatus) {
+    if (job.isDemo) {
+      updateDemoJob(job.job_id, { status: nextStatus })
+      setSelectedJob((prev) => (prev && prev.job_id === job.job_id ? { ...prev, status: nextStatus } : prev))
+      return
+    }
+
+    setStatusUpdating(true)
+    setDetailFeedback('')
+    try {
+      const updated = await updateJobStatus(job.job_id, nextStatus)
+      setSelectedJob(updated)
+      setDetailFeedback(`Statut mis à jour : ${statusLabels[nextStatus]?.label || nextStatus}.`)
+      await reloadJobs()
+    } catch (err) {
+      setDetailFeedback(err.message || 'Erreur lors du changement de statut.')
+    } finally {
+      setStatusUpdating(false)
+    }
   }
 
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1
@@ -220,7 +258,7 @@ export default function Jobs() {
       <PageHeader
         eyebrow="Module 1 · Gestion des offres"
         title="Offres d’emploi"
-        description={`Consultez les ${total.toLocaleString('fr-FR')} offres réelles en base et créez de nouveaux postes.`}
+        description={`Consultez, créez et gérez les ${total.toLocaleString('fr-FR')} offres réelles en base PostgreSQL.`}
         actions={
           <button type="button" className="btn btn-primary" onClick={openCreateDrawer}>
             <Plus size={16} />
@@ -231,7 +269,7 @@ export default function Jobs() {
 
       {demoMode && demoJobs.length > 0 && (
         <DemoModeBanner
-          message={`${demoJobs.length} offre(s) créée(s) localement en mode démonstration s’affichent en tête de liste (badgées « Démo locale »), sans modifier les 849 offres PostgreSQL.`}
+          message={`${demoJobs.length} offre(s) de démonstration locale affichée(s) en tête de liste.`}
         />
       )}
 
@@ -244,12 +282,32 @@ export default function Jobs() {
             <input
               type="search"
               className="input input-with-icon"
-              placeholder="Filtrer cette page par intitulé, entreprise ou ID (ex. job_00001)…"
+              placeholder="Rechercher dans toutes les offres par intitulé, entreprise ou ID…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Filtrer les offres"
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setOffset(0)
+              }}
+              aria-label="Rechercher les offres"
             />
           </div>
+
+          <select
+            className="select"
+            style={{ width: 'auto', minWidth: 180 }}
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value)
+              setOffset(0)
+            }}
+            aria-label="Filtrer par statut"
+          >
+            <option value="">Tous les statuts</option>
+            <option value="published">Publiées</option>
+            <option value="closed">Fermées</option>
+            <option value="archived">Archivées</option>
+          </select>
+
           <StatusBadge variant="sage">
             {total.toLocaleString('fr-FR')} offres PostgreSQL
           </StatusBadge>
@@ -257,15 +315,23 @@ export default function Jobs() {
 
         {loading ? (
           <LoadingState message="Chargement des offres depuis PostgreSQL…" />
-        ) : filteredJobs.length === 0 ? (
+        ) : combinedJobs.length === 0 ? (
           <EmptyState
             icon={BriefcaseBusiness}
-            title="Aucune offre correspondante sur cette page"
-            description="Modifiez votre filtre ou changez de page pour parcourir les autres offres."
+            title="Aucune offre correspondante"
+            description="Modifiez votre recherche ou créez une nouvelle offre."
             action={
-              query && (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuery('')}>
-                  Réinitialiser le filtre
+              (query || statusFilter) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setQuery('')
+                    setStatusFilter('')
+                    setOffset(0)
+                  }}
+                >
+                  Réinitialiser les filtres
                 </button>
               )
             }
@@ -284,13 +350,13 @@ export default function Jobs() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredJobs.map((job) => {
-                    const st = statusLabels[job.status] || { label: 'Base réelle', variant: 'neutral' }
+                  {combinedJobs.map((job) => {
+                    const st = statusLabels[job.status] || statusLabels.published
                     return (
                       <tr
                         key={job.job_id}
                         className="clickable"
-                        onClick={() => setSelectedJob(job)}
+                        onClick={() => openDetailDrawer(job)}
                       >
                         <td>
                           <span className="mono-id">{job.job_id}</span>
@@ -300,18 +366,16 @@ export default function Jobs() {
                         </td>
                         <td>{job.company_name}</td>
                         <td>
-                          {job.isDemo ? (
-                            <StatusBadge variant={st.variant}>Démo · {st.label}</StatusBadge>
-                          ) : (
-                            <StatusBadge variant="neutral">PostgreSQL</StatusBadge>
-                          )}
+                          <StatusBadge variant={st.variant}>
+                            {job.isDemo ? `Démo · ${st.label}` : st.label}
+                          </StatusBadge>
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="toolbar" style={{ gap: 8 }}>
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
-                              onClick={() => setSelectedJob(job)}
+                              onClick={() => openDetailDrawer(job)}
                             >
                               Détails
                             </button>
@@ -333,7 +397,7 @@ export default function Jobs() {
 
             <div className="pagination">
               <span>
-                Page {currentPage} sur {totalPages} ({jobs.length} offres réelles affichées)
+                Page {currentPage} sur {totalPages} ({jobs.length} offres affichées)
               </span>
               <div className="toolbar" style={{ gap: 8 }}>
                 <button
@@ -371,11 +435,9 @@ export default function Jobs() {
               <div className="stack-md" style={{ gap: 10 }}>
                 <div className="toolbar" style={{ justifyContent: 'space-between' }}>
                   <span className="mono-id">{selectedJob.job_id}</span>
-                  {selectedJob.isDemo && (
-                    <StatusBadge variant={statusLabels[selectedJob.status]?.variant || 'sage'}>
-                      Démo · {statusLabels[selectedJob.status]?.label || 'Publiée'}
-                    </StatusBadge>
-                  )}
+                  <StatusBadge variant={(statusLabels[selectedJob.status] || statusLabels.published).variant}>
+                    {(statusLabels[selectedJob.status] || statusLabels.published).label}
+                  </StatusBadge>
                 </div>
                 <div>
                   <span className="contract-label">Entreprise</span>
@@ -391,39 +453,56 @@ export default function Jobs() {
                 )}
                 <div>
                   <span className="contract-label">Description détaillée</span>
-                  <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                    {selectedJob.job_description ||
-                      'La description complète n’est pas retournée par GET /api/jobs (qui renvoie job_id, job_title, company_name). Un endpoint GET /api/jobs/{job_id} permettra de l’afficher ici.'}
-                  </p>
+                  {detailLoading ? (
+                    <LoadingState message="Chargement de la description…" />
+                  ) : (
+                    <p
+                      style={{
+                        margin: '4px 0 0',
+                        fontSize: 13.5,
+                        color: 'var(--text-secondary)',
+                        whiteSpace: 'pre-line',
+                      }}
+                    >
+                      {selectedJob.job_description || 'Aucune description disponible.'}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
 
-            {selectedJob.isDemo && (
-              <div className="toolbar" style={{ gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleDemoStatusChange(selectedJob.job_id, 'published')}
-                >
-                  Publier
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleDemoStatusChange(selectedJob.job_id, 'closed')}
-                >
-                  Fermer
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleDemoStatusChange(selectedJob.job_id, 'archived')}
-                >
-                  Archiver
-                </button>
+            {detailFeedback && (
+              <div className="badge badge-sage" style={{ padding: '8px 12px', borderRadius: 8 }}>
+                {detailFeedback}
               </div>
             )}
+
+            <div className="toolbar" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={statusUpdating || selectedJob.status === 'published'}
+                onClick={() => handleStatusChange(selectedJob, 'published')}
+              >
+                Publier
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={statusUpdating || selectedJob.status === 'closed'}
+                onClick={() => handleStatusChange(selectedJob, 'closed')}
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={statusUpdating || selectedJob.status === 'archived'}
+                onClick={() => handleStatusChange(selectedJob, 'archived')}
+              >
+                Archiver
+              </button>
+            </div>
 
             <div className="stack-md" style={{ gap: 10 }}>
               <Link
@@ -458,7 +537,7 @@ export default function Jobs() {
         open={formOpen}
         onClose={closeFormDrawer}
         title={editingJobId ? `Modifier l’offre ${editingJobId}` : 'Créer une nouvelle offre'}
-        subtitle={demoMode ? 'Publication & édition (Mode Démo actif)' : 'Publication & édition'}
+        subtitle="Persistance PostgreSQL (talentflow_db)"
       >
         <form className="stack-md" onSubmit={handleSubmit} noValidate>
           <div className="field">
@@ -479,7 +558,7 @@ export default function Jobs() {
               <input
                 id="company_name"
                 className="input"
-                placeholder="Ex. TalentFlow Corp"
+                placeholder="Ex. TalentFlow"
                 value={form.company_name}
                 onChange={(e) => setForm({ ...form, company_name: e.target.value })}
               />
@@ -509,7 +588,7 @@ export default function Jobs() {
             <input
               id="location"
               className="input"
-              placeholder="Ex. Casablanca / Hybride"
+              placeholder="Ex. Rabat / Hybride"
               value={form.location}
               onChange={(e) => setForm({ ...form, location: e.target.value })}
             />
@@ -521,7 +600,7 @@ export default function Jobs() {
               id="job_description"
               className="textarea"
               rows={6}
-              placeholder="Décrivez le contexte, les responsabilités, les compétences techniques (Python, SQL, Docker…) et l’expérience souhaitée."
+              placeholder="Décrivez le contexte, les responsabilités, les compétences techniques et l’expérience souhaitée."
               value={form.job_description}
               onChange={(e) => setForm({ ...form, job_description: e.target.value })}
             />
@@ -544,7 +623,7 @@ export default function Jobs() {
           {apiNotice && (
             <BackendContractNotice
               title="Enregistrement non disponible côté backend"
-              description="Activez le Mode Démo (en haut à droite) pour tester la création locale, ou déployez la route ci-dessous sur FastAPI."
+              description="Vérifiez que le serveur FastAPI est démarré et expose la route ci-dessous."
               endpoint={apiNotice.endpoint}
               method={apiNotice.method}
               expectedPayload={apiNotice.expectedPayload}

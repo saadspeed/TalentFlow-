@@ -1,4 +1,4 @@
-"""Lexique fictif injecté. Aucun test de ce dossier ne lit la base ni un vrai CV."""
+"""Lexique fictif injecté. Aucun test ne lit la base ; seul l'exemple publié lit un vrai CV."""
 
 import json
 import os
@@ -47,4 +47,4 @@ def lexicon() -> Lexicon:
 
 @pytest.fixture
 def analyze(lexicon):
-    return lambda text, candidate_id="fixture": analyze_cv(candidate_id, text, lexicon, REFERENCE)
+    return lambda text, candidate_id="fixture": analyze_cv(text, candidate_id, lexicon, REFERENCE)

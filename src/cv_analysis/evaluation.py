@@ -87,7 +87,7 @@ def evaluate(gold: list[dict], lexicon: Lexicon, select: Callable[[CvProfile], l
 
     for cv in gold:
         start = time.perf_counter()
-        profile = analyze_cv(cv["id"], cv["text"], lexicon, reference)
+        profile = analyze_cv(cv["text"], cv["id"], lexicon, reference)
         latencies.append((time.perf_counter() - start) * 1000)
 
         found = select(profile)

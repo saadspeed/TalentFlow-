@@ -1,0 +1,183 @@
+diff --git a/frontend/API_CONTRACTS.md b/frontend/API_CONTRACTS.md
+index 0621a22..dfa7e5e 100644
+--- a/frontend/API_CONTRACTS.md
++++ b/frontend/API_CONTRACTS.md
+@@ -62,9 +62,15 @@ Ce document liste les endpoints backend / IA nécessaires pour connecter l'ensem
+   "skills": ["Python", "SQL", "Docker"],
+   "esco_normalized_skills": ["Python (computer programming)", "SQL"],
+   "experience_years": 4,
+-  "education": ["Master Informatique"]
++  "education": ["Master Informatique"],
++  "experience_is_estimated": true,
++  "experience_reference_date": "2015-07",
++  "internships": [{ "start": "2009-01", "end": "2009-06", "months": 5 }]
+ }
+ ```
++- **Règles :** `experience_years` vaut `null` si la durée est inconnue (`0` est une vraie valeur). `education` vaut `[]` si aucun diplôme n'est trouvé.
++- **Estimation :** `experience_is_estimated` vaut `true` quand « présent » a été lu à une date historique, donnée par `experience_reference_date`.
++- **Stages :** listés dans `internships`, jamais comptés dans `experience_years`. `end` et `months` valent `null` pour un stage en cours.
+ 
+ ---
+ 
+diff --git a/frontend/src/pages/Candidates.jsx b/frontend/src/pages/Candidates.jsx
+index 4b5e84f..c92f0a1 100644
+--- a/frontend/src/pages/Candidates.jsx
++++ b/frontend/src/pages/Candidates.jsx
+@@ -14,7 +14,6 @@ import PageHeader from '../components/ui/PageHeader'
+ import SlideOver from '../components/ui/SlideOver'
+ import StatusBadge from '../components/ui/StatusBadge'
+ import {
+-  BackendContractNotice,
+   DemoModeBanner,
+   EmptyState,
+   ErrorBanner,
+@@ -22,10 +21,99 @@ import {
+ } from '../components/ui/DataState'
+ import { useDemoMode } from '../contexts/DemoModeContext'
+ import { getDemoCandidateAnalysis } from '../data/demoData'
+-import { fetchCandidates } from '../services/api'
++import { fetchCandidateAnalysis, fetchCandidates } from '../services/api'
+ 
+ const PAGE_SIZE = 20
+ 
++function BadgeList({ label, items, variant, empty }) {
++  return (
++    <div>
++      <span className="contract-label">{label}</span>
++      {items.length > 0 ? (
++        <div className="toolbar" style={{ gap: 6 }}>
++          {items.map((item, index) => (
++            <StatusBadge key={index} variant={variant}>
++              {item}
++            </StatusBadge>
++          ))}
++        </div>
++      ) : (
++        <span>{empty}</span>
++      )}
++    </div>
++  )
++}
++
++/* « 2015-07 » → « juillet 2015 ». Une année seule (« 2016 ») reste telle quelle. */
++function formatMonth(value) {
++  const [year, month] = value.split('-').map(Number)
++  return month ? new Date(year, month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : value
++}
++
++function formatInternship({ start, end, months }) {
++  if (end === null) return `Depuis ${formatMonth(start)} (en cours)`
++  const dates = start === end ? formatMonth(start) : `${formatMonth(start)} – ${formatMonth(end)}`
++  return months === null ? dates : `${dates} (${months} mois)`
++}
++
++/* Analyse réelle. Monté avec key={candidateId} : changer de candidat annule la requête
++ * précédente et repart d'un état vide, la fiche A ne peut pas s'afficher sur B. */
++function CandidateAnalysis({ candidateId }) {
++  const [state, setState] = useState({ status: 'loading' })
++
++  useEffect(() => {
++    const controller = new AbortController()
++    fetchCandidateAnalysis(candidateId, { signal: controller.signal })
++      .then((data) => {
++        if (!controller.signal.aborted) setState({ status: 'ready', data })
++      })
++      .catch((err) => {
++        if (!controller.signal.aborted) setState({ status: err.status === 404 ? 'missing' : 'error' })
++      })
++    return () => controller.abort()
++  }, [candidateId])
++
++  if (state.status === 'loading') return <LoadingState message="Analyse du CV…" />
++  if (state.status === 'missing') {
++    return <ErrorBanner title="Candidat introuvable" message="Ce profil n’existe plus dans la base." />
++  }
++  if (state.status === 'error') {
++    return (
++      <ErrorBanner title="Analyse indisponible" message="Le service d’analyse ne répond pas. Réessayez plus tard." />
++    )
++  }
++
++  const {
++    skills,
++    esco_normalized_skills: esco,
++    experience_years: years,
++    experience_is_estimated: isEstimated,
++    experience_reference_date: referenceDate,
++    internships,
++    education,
++  } = state.data
++  return (
++    <div className="stack-md" style={{ gap: 12 }}>
++      <BadgeList label="Compétences détectées" items={skills} variant="sage" empty="Non renseignées" />
++      <BadgeList label="Normalisation ESCO" items={esco} variant="neutral" empty="Aucune correspondance sûre" />
++      <div>
++        <span className="contract-label">Expérience professionnelle</span>
++        {/* 0 est une vraie valeur : tester null, jamais la « fausseté ». */}
++        <span>{years === null ? 'Non renseignée' : `${years.toLocaleString('fr-FR')} an${years >= 2 ? 's' : ''}`}</span>
++        {isEstimated && (
++          <p style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>
++            Estimation : « présent » est lu en {formatMonth(referenceDate)}.
++          </p>
++        )}
++      </div>
++      {internships.length > 0 && (
++        <BadgeList label="Stages (non comptés dans l’expérience)" items={internships.map(formatInternship)} variant="neutral" />
++      )}
++      <BadgeList label="Formation" items={education} variant="neutral" empty="Non renseignée" />
++    </div>
++  )
++}
++
+ export default function Candidates() {
+   const { demoMode } = useDemoMode()
+   const [candidates, setCandidates] = useState([])
+@@ -247,8 +335,8 @@ export default function Candidates() {
+             <div className="card">
+               <div className="card-header">
+                 <h3>Compétences extraites & Analyse CV IA</h3>
+-                <StatusBadge variant={demoAnalysis ? 'coral' : 'warning'}>
+-                  {demoAnalysis ? 'Simulation Démo' : 'En attente NLP'}
++                <StatusBadge variant={demoAnalysis ? 'coral' : 'sage'}>
++                  {demoAnalysis ? 'Simulation Démo' : 'Analyse du CV'}
+                 </StatusBadge>
+               </div>
+ 
+@@ -280,19 +368,7 @@ export default function Candidates() {
+                   </p>
+                 </div>
+               ) : (
+-                <BackendContractNotice
+-                  title="Analyse détaillée du CV en attente"
+-                  description="Activez le Mode Démo pour prévisualiser l’analyse CV, ou connectez le endpoint ci-dessous."
+-                  endpoint={`/api/candidates/${selected.candidate_id}/analysis`}
+-                  method="GET"
+-                  expectedResponse={{
+-                    candidate_id: selected.candidate_id,
+-                    skills: ['Python', 'SQL', 'Docker'],
+-                    esco_normalized_skills: ['Python (computer programming)', 'SQL'],
+-                    experience_years: 4,
+-                    education: ['Master Informatique'],
+-                  }}
+-                />
++                <CandidateAnalysis key={selected.candidate_id} candidateId={selected.candidate_id} />
+               )}
+             </div>
+ 
+diff --git a/frontend/src/services/api.js b/frontend/src/services/api.js
+index 067e5fd..34a5e69 100644
+--- a/frontend/src/services/api.js
++++ b/frontend/src/services/api.js
+@@ -53,6 +53,12 @@ export async function fetchJobs({ limit = 20, offset = 0 } = {}) {
+   return requestJson(`/api/jobs?limit=${safeLimit}&offset=${safeOffset}`)
+ }
+ 
++/* Analyse CV (module 3). requestJson et non callFutureEndpoint : un candidat inconnu (404)
++ * et un service en panne (503) doivent rester deux situations différentes. */
++export function fetchCandidateAnalysis(candidateId, { signal } = {}) {
++  return requestJson(`/api/candidates/${encodeURIComponent(candidateId)}/analysis`, { signal })
++}
++
+ export async function checkBackendConnectivity() {
+   try {
+     const res = await fetch('/api/jobs?limit=1&offset=0')

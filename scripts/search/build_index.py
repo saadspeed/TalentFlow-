@@ -32,9 +32,22 @@ def build_search_index(
     chunk_mode: str = "full",
     local_files_only: bool = False,
     limit: int | None = None,
+    output_dir: Path | str | None = None,
 ) -> dict:
     """Charge les CV, découpe les CV longs, génère les embeddings E5 et sauvegarde FAISS."""
     t_total = time.perf_counter()
+
+    # Empêcher un index de développement (--limit) d'écraser l'index principal
+    if limit is not None and limit > 0 and output_dir is None:
+        target_models_dir = DEFAULT_CONFIG.project_root / "models" / "search_dev"
+        logger.warning(
+            "Option --limit=%d détectée : écriture redirigée vers %s afin de protéger l'index principal (%s).",
+            limit,
+            target_models_dir,
+            DEFAULT_CONFIG.models_dir,
+        )
+    else:
+        target_models_dir = Path(output_dir) if output_dir else DEFAULT_CONFIG.models_dir
 
     candidates = load_candidates(source=source, config=DEFAULT_CONFIG)
     if limit is not None and limit > 0:
@@ -141,8 +154,8 @@ def build_search_index(
     faiss_build_s = time.perf_counter() - t_faiss
     manager.metadata["faiss_build_time_s"] = round(faiss_build_s, 4)
 
-    paths = manager.save(DEFAULT_CONFIG.models_dir)
-    sizes = manager.get_artifact_sizes(DEFAULT_CONFIG.models_dir)
+    paths = manager.save(target_models_dir)
+    sizes = manager.get_artifact_sizes(target_models_dir)
     total_time_s = time.perf_counter() - t_total
 
     summary = {
@@ -180,7 +193,8 @@ def main() -> None:
     parser.add_argument("--overlap", type=int, default=DEFAULT_CONFIG.chunk_overlap_tokens)
     parser.add_argument("--chunk-mode", choices=["full", "head"], default="full")
     parser.add_argument("--local-files-only", action="store_true")
-    parser.add_argument("--limit", type=int, default=None, help="Limiter le nombre de CV (debug).")
+    parser.add_argument("--limit", type=int, default=None, help="Limiter le nombre de CV (redirige vers models/search_dev/).")
+    parser.add_argument("--output-dir", type=Path, default=None, help="Répertoire de sortie explicite des artefacts.")
     args = parser.parse_args()
 
     result = build_search_index(
@@ -192,6 +206,7 @@ def main() -> None:
         chunk_mode=args.chunk_mode,
         local_files_only=args.local_files_only,
         limit=args.limit,
+        output_dir=args.output_dir,
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
 

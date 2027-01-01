@@ -59,7 +59,7 @@ def client(monkeypatch):
     return build
 
 
-def test_200_returns_the_five_fields(client):
+def test_200_returns_every_public_field(client):
     response = client(FakeDatabase()).get("/api/candidates/cand_00001/analysis")
     assert response.status_code == 200
     assert response.json() == {
@@ -68,6 +68,9 @@ def test_200_returns_the_five_fields(client):
         "esco_normalized_skills": ["Python (computer programming)"],
         "experience_years": None,
         "education": [],
+        "experience_is_estimated": False,
+        "experience_reference_date": None,
+        "internships": [],
     }
 
 

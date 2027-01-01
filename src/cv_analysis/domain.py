@@ -90,10 +90,11 @@ class PositionFact:
 class CvProfile:
     """Analyse complète et traçable d'un CV. Vue interne pour C2, C4 et C5."""
 
-    candidate_id: str
+    candidate_id: str | None  # None si l'appelant n'a donné que le texte
     version: str
     lexicon_version: str
     reference_month: str  # « 2026-12 », sert à interpréter « présent »
+    reference_is_estimate: bool = False  # date historique supposée, et non la date du jour
     facts: tuple[SkillFact, ...] = ()
     periods: tuple[Period, ...] = ()
     experience_months: int | None = None
@@ -107,6 +108,12 @@ class CvProfile:
         if self.experience_months is None:
             return None
         return round(self.experience_months / 12, 1)
+
+    @property
+    def experience_is_estimated(self) -> bool:
+        """Vrai si le total compte un emploi « en cours » dont la fin a été supposée."""
+        ongoing = any(p.ongoing and p.kind is PeriodKind.WORK for p in self.periods)
+        return self.reference_is_estimate and ongoing and self.experience_months is not None
 
     def skills_with(self, status: Status) -> tuple[SkillFact, ...]:
         """Une seule mention par compétence, dans l'ordre d'apparition.

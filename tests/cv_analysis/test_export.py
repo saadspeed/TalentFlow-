@@ -3,8 +3,12 @@
 import json
 import sys
 from datetime import date
+from pathlib import Path
 
-from src.cv_analysis import export
+import pytest
+
+from src.cv_analysis import export, service
+from src.cv_analysis.lexicon import DATA
 from tests.cv_analysis.test_positions import OCCUPATIONS
 
 TODAY = date(2026, 12, 1)
@@ -48,3 +52,26 @@ def test_command_writes_a_complete_file(tmp_path, monkeypatch):
     (profile,) = json.loads((tmp_path / "resumes" / "candidates_enriched.json").read_text(encoding="utf-8"))
     assert profile["candidate_id"] == "cand_1" and profile["skills"] == ["SQL"]
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_each_skill_keeps_its_own_identifier(lexicon):
+    (profile,) = export.export_profiles([_row("c1", TEXT)], lexicon, OCCUPATIONS, TODAY)
+    assert profile["skill_details"] == [
+        {"name": "Python", "skill_id": "test-py", "esco_label": "Python (computer programming)"},
+        {"name": "Docker", "skill_id": None, "esco_label": None},  # absent d'ESCO : null, jamais inventé
+    ]
+
+
+def test_the_text_alone_is_enough(lexicon, monkeypatch):
+    monkeypatch.setattr(service, "load_lexicons", lambda: (lexicon, OCCUPATIONS))
+    profile = service.analyze_cv(TEXT)
+    assert profile.candidate_id is None
+    assert export.search_profile(profile)["job_titles"] == ["Software Developer"]
+
+
+@pytest.mark.skipif(not (DATA / "skills" / "esco_skills_clean.csv").exists(), reason="données ESCO absentes")
+def test_the_published_example_is_up_to_date():
+    folder = Path(__file__).parents[2] / "docs" / "cv_analysis" / "exemple"
+    text = (folder / "cv.txt").read_text(encoding="utf-8")
+    profile = service.analyze_cv(text, "cand_01482", reference=service.ARCHIVE_DATE)
+    assert export.search_profile(profile) == json.loads((folder / "profil.json").read_text(encoding="utf-8"))

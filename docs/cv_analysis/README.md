@@ -6,24 +6,25 @@ entraîné et aucun texte ne quitte la machine.
 
 ## Brancher la route
 
-Le routeur est prêt mais n'est pas encore enregistré. Il manque deux lignes dans `backend/main.py` :
+Le routeur est prêt mais n'est pas encore enregistré. Saad (C1) ajoutera ces deux lignes dans `backend/main.py` :
 
 ```python
 from backend.routers.cv_analysis import router as cv_analysis_router
 app.include_router(cv_analysis_router)
 ```
 
-`GET /api/candidates/{candidate_id}/analysis` renvoie les cinq champs de
-`frontend/API_CONTRACTS.md`, section 2 :
+`GET /api/candidates/{candidate_id}/analysis` renvoie les cinq champs de `frontend/API_CONTRACTS.md`, puis
+trois ajouts : `experience_is_estimated`, `experience_reference_date` et `internships`.
 
-```json
-{
-  "candidate_id": "cand_demo",
-  "skills": ["Python", "SQL", "Kubernetes"],
-  "esco_normalized_skills": ["Python (computer programming)", "SQL"],
-  "experience_years": 2.5,
-  "education": ["Master informatique (en cours)"]
-}
+**[`CONTRAT_JSON.md`](CONTRAT_JSON.md) décrit chaque champ**, pour l'API et pour le fichier lu par la recherche
+et le matching, avec un exemple réel et les hypothèses sur les dates et les stages.
+
+La fiche React est proposée dans [`integration/C1-fiche-candidat.patch`](integration/C1-fiche-candidat.patch).
+Le patch modifie `Candidates.jsx`, `api.js` et `API_CONTRACTS.md`. À appliquer depuis la racine du dépôt :
+
+```bash
+git apply --check docs/cv_analysis/integration/C1-fiche-candidat.patch
+git apply docs/cv_analysis/integration/C1-fiche-candidat.patch
 ```
 
 | Code | Sens |
@@ -34,6 +35,23 @@ app.include_router(cv_analysis_router)
 | 503 | Base indisponible ou table `skills` vide. Message volontairement général. |
 
 `experience_years` vaut `null` si la durée est inconnue. `0` est une vraie valeur, à ne pas confondre.
+
+## Analyser un texte
+
+```python
+from src.cv_analysis.service import analyze_cv
+
+profile = analyze_cv(resume_text)
+```
+
+Le texte suffit. ESCO est lu dans `data/processed/skills/`, une seule fois : le premier appel prend
+quelques secondes. « Présent » est lu à la date du jour ; pour un CV plus ancien, donner
+`reference=date(2015, 7, 1)`.
+
+**Exemple réel** : [`exemple/cv.txt`](exemple/cv.txt) est un CV du jeu public `Resume.csv`
+([Kaggle, CC0](https://www.kaggle.com/datasets/snehaanbhawal/resume-dataset)), tel qu'il est dans
+`resumes_clean.csv`. [`exemple/profil.json`](exemple/profil.json) est la sortie du module. Un test vérifie que
+les deux fichiers restent d'accord.
 
 ## Utiliser les faits en Python (C2, C4, C5)
 
@@ -75,16 +93,9 @@ python -m src.cv_analysis.export
 ```
 
 La commande lit `data/processed/` et écrit `data/processed/resumes/candidates_enriched.json`, le
-chemin attendu par `src/search/config.py`. Durée : environ 40 s pour 2 647 CV.
+chemin attendu par `src/search/config.py`. Durée : environ 50 s pour 2 647 CV.
 
-| Clé | Contenu |
-|---|---|
-| `candidate_id` | Clé de jointure. |
-| `skills` | Compétences attestées. Une compétence niée ou prévue n'y figure jamais. |
-| `years_experience` | Même valeur que `experience_years` dans l'API. `null` si inconnue, jamais `0` par défaut. |
-| `education`, `job_titles` | Diplômes et métiers trouvés près d'une date. |
-| `esco_skill_ids` | Identifiants ESCO sûrs, comparables à `skills.skill_id` et `occupation_skills`. |
-| `analysis_version` | Règles et vocabulaire utilisés. S'il change, il faut réindexer. |
+Les clés, leurs types et les valeurs vides sont dans [`CONTRAT_JSON.md`](CONTRAT_JSON.md), partie 1.
 
 L'API et ce fichier donnent les mêmes valeurs : vérifié sur les 2 647 candidats.
 
@@ -105,7 +116,7 @@ flowchart LR
   C --> P["service.py<br/>CvProfile"]
   X --> P
   E --> P
-  P --> V["public_analysis<br/>5 champs"]
+  P --> V["public_analysis<br/>8 champs"]
   V --> R["routers/cv_analysis.py"]
 ```
 
@@ -122,12 +133,13 @@ flowchart LR
 | Durée | Du mois de début inclus au mois de fin exclu. Les chevauchements comptent une fois. |
 | Année seule | Elle vaut janvier : « 2019 - 2021 » donne 24 mois. |
 | Dates incohérentes ou futures | Total `null`, jamais une estimation. |
-| Stages | Repérés, mais exclus du total. Règle à confirmer par l'équipe. |
+| Métiers | Le métier ESCO le plus proche d'une période de travail, dans la même phrase. |
+| Stages | Listés à part dans `internships`, exclus du total. |
 
 **« Présent » dans un CV importé.** Les deux jeux (`Resume.csv`, `UpdatedResumeDataSet.txt`) datent
 des années 2010. Lire « jusqu'à présent » à la date d'aujourd'hui ajoute une dizaine d'années.
 « Présent » y vaut donc juillet 2015, ou la date la plus récente citée dans une période du
-CV si elle est postérieure. Pour toute autre source, « présent » est la date du jour. Le réglage est
+CV si elle est postérieure. La durée est alors signalée par `experience_is_estimated`. Pour toute autre source, « présent » est la date du jour. Le réglage est
 `ARCHIVE_DATE`, dans `service.py`.
 
 Les compétences absentes d'ESCO, comme Docker, viennent de `src/cv_analysis/extra_terms.txt`.
@@ -139,10 +151,32 @@ Une ligne suffit pour en ajouter une ; aucun identifiant ne s'y écrit.
 python -m pytest tests/cv_analysis
 ```
 
-Les tests n'utilisent ni la base ni un vrai CV. Trois mesures existent. Elles ne répondent pas à la
-même question.
+Les tests n'utilisent pas la base. Un seul lit un vrai CV, celui de l'exemple ; il est ignoré si les
+données ESCO sont absentes. Quatre mesures existent. Elles ne répondent pas à la
+même question. Celle qui juge la qualité est la première.
 
-**1. Sur les 2 647 vrais CV : le module fonctionne-t-il ?**
+**1. Sur 40 vrais CV annotés : précision, rappel et F1**
+
+| Ce qui est mesuré | Précision | Rappel | F1 |
+|---|---|---|---|
+| Compétences, 605 attendues | **77,8 %** [71 – 84] | **42,8 %** [35 – 50] | **55,2 %** [47 – 62] |
+| Compétences, mêmes bornes exactes | 65,0 % [58 – 71] | 33,7 % [27 – 40] | 44,4 % [38 – 50] |
+| Diplômes, 77 attendus | 98,3 % [95 – 100] | 74,0 % [60 – 88] | 84,5 % [74 – 92] |
+
+Entre crochets : intervalle à 95 %. Durée : 28 CV comparés, écart médian de 0,0 an, 96 % à un an près ou moins, une
+durée non trouvée. Sur les 7 CV où elle est impossible à dire, le module n'invente rien. 4 CV ambigus sont exclus.
+
+- **Qui a annoté : une IA (Claude), pas un humain.** Elle a aussi écrit les règles. Elle n'a pas vu la réponse du
+  module avant de noter, mais ses choix peuvent favoriser le module. Un humain doit relire ces annotations.
+- **Méthode.** 40 CV tirés au hasard une seule fois et réservés à cette mesure. Un passage de 1 500 caractères par CV
+  pour les compétences ; le CV entier pour les diplômes et la durée. Une seule notation, règles figées (`c3-rules-3+f7303d1580a2`). Les versions 4 et 5 donnent exactement les mêmes réponses sur ces 40 CV. Le
+  vocabulaire vient en partie des mots fréquents du corpus entier : le score peut en profiter un peu.
+- **Lecture.** Une compétence affichée est juste environ 8 fois sur 10. Mais le module en manque plus de la
+  moitié. Une compétence absente du profil peut donc être dans le CV : le matching doit dire « à vérifier ».
+- **La durée** a été annotée avec la même date que le module pour « présent ». Cette mesure juge la lecture des
+  dates, pas le choix de juillet 2015.
+
+**2. Sur les 2 647 vrais CV : le module fonctionne-t-il ?**
 
 | Contrôle | Résultat |
 |---|---|
@@ -153,7 +187,7 @@ même question.
 | Compétences par CV | 19 (médiane, `Resume.csv`), 13 (`UpdatedResumeDataSet.txt`) |
 | Durée connue | 2 422 CV. Seulement 7 sur 166 dans `UpdatedResumeDataSet.txt`, qui date peu ses emplois. |
 
-**2. Avec des réponses écrites par les candidats : est-ce plausible ?**
+**3. Avec des réponses écrites par les candidats : est-ce plausible ?**
 
 - Certains CV déclarent leurs compétences sous la forme « Java - Exprience - 24 months ». Le
   module en retrouvait 68,2 % avant l'ajout de vocabulaire (566 compétences, 110 CV). Après l'ajout,
@@ -163,9 +197,9 @@ même question.
   calculée est de 0,0 an ; 60 % des CV sont à 3 ans près ou moins. Les candidats arrondissent, et
   `ARCHIVE_DATE` a été choisie avec une moitié de ces CV puis vérifiée sur l'autre.
 
-Le premier point mesure le rappel, pas la précision, et surtout sur des profils informatiques.
+La première mesure de cette partie donne le rappel, pas la précision, et surtout sur des profils informatiques.
 
-**3. Sur 12 CV fictifs (57 compétences), une seule mesure, règles gelées, lexique `f0b614df8b4c`**
+**4. Sur 12 CV fictifs (57 compétences), une seule mesure, règles gelées, lexique `f0b614df8b4c`**
 
 | Variante | Précision | Rappel | F1 |
 |---|---|---|---|
@@ -174,10 +208,10 @@ Le premier point mesure le rappel, pas la précision, et surtout sur des profils
 | + vocabulaire complémentaire | 86,9 % | 93,0 % | 89,8 % |
 | + règles de contexte (retenue) | 96,3 % | 91,2 % | **93,7 %** |
 
-Ce score est optimiste : une même personne a écrit les règles et le corrigé. `blind.jsonl` sert
+Ce score est optimiste : la même IA (Claude) a écrit les règles, les CV et le corrigé. `blind.jsonl` sert
 depuis de test de non-régression. Les négations y sont aussi bien plus fréquentes que dans les vrais CV.
 
-**La précision et le F1 sur de vrais CV, jugés par un humain, sont non mesurés.** L'outil est prêt :
+**Refaire la mesure avec un humain.** L'accord entre deux annotateurs donne aussi le score maximal réaliste :
 
 ```bash
 python -m src.cv_analysis.annotation page lots.json --lot test   # page locale à remplir, sans réseau
@@ -185,13 +219,16 @@ python -m src.cv_analysis.annotation score lots.json annotations_test.json --sec
 ```
 
 `lots.json` contient `{"reglage": [...], "test": [...]}`, des listes de `candidate_id`. La page et les
-annotations contiennent des CV : elles restent hors de Git. Le lot de test sert une seule fois.
+annotations contiennent des CV : elles restent hors de Git. Après un changement de règles fait pour améliorer ce score, il
+faut tirer un nouveau lot de test.
 
 ## Limites connues
 
 - ESCO n'est chargé qu'en anglais. Le français dépend du vocabulaire complémentaire.
 - Pas de lemmatisation : une compétence reformulée (« managed several projects ») est manquée.
+- La qualité des métiers n'est pas mesurée. ESCO n'a pas tous les intitulés : « Systems Manager » est manqué.
 - Une compétence simplement citée peut être comptée : le module ne juge pas le niveau.
+- Les négations sont très rares dans ces CV : leur effet sur le résultat est faible.
 - Le module rapporte ce que le CV affirme. Il ne vérifie pas que c'est vrai.
 - Le premier appel construit le lexique : 4 à 10 s selon la charge. C1 peut appeler `get_lexicon()` au démarrage.
 - `PHONE_RE` (`scripts/preprocessing/clean_resumes.py`) masque aussi des dates : 77 masques contiennent une

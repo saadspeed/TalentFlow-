@@ -22,8 +22,7 @@ from datetime import date
 from pathlib import Path
 
 from src.cv_analysis.domain import CvProfile, Span, Status
-from src.cv_analysis.export import DATA, _read
-from src.cv_analysis.lexicon import Lexicon, load_extra_terms
+from src.cv_analysis.lexicon import DATA, Lexicon, load_lexicons, read_csv
 from src.cv_analysis.service import analyze_candidate
 
 TEMPLATE = Path(__file__).with_name("annotation.html")
@@ -190,8 +189,8 @@ def main() -> None:
     parser.add_argument("--details", action="store_true", help="écrit les écarts à côté des annotations (lot de réglage)")
     args = parser.parse_args()
 
-    rows = {row["candidate_id"]: row for row in _read(DATA / "resumes" / "resumes_clean.csv")}
-    lexicon = Lexicon.from_rows(_read(DATA / "skills" / "esco_skills_clean.csv"), load_extra_terms())
+    rows = {row["candidate_id"]: row for row in read_csv(DATA / "resumes" / "resumes_clean.csv")}
+    lexicon, _ = load_lexicons()
     if args.action == "page":
         ids = json.loads(args.lots.read_text(encoding="utf-8"))[args.lot]
         output = args.lots.with_name(f"annoter_{args.lot}.html")

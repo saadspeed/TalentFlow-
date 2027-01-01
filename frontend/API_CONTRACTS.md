@@ -4,7 +4,9 @@ Ce document liste les endpoints backend / IA nécessaires pour connecter l'ensem
 
 ---
 
-## 1. Offres d'emploi — Création, détail et mise à jour
+## 1. Offres d'emploi — Création, détail et mise à jour ✅ Implémentés (`backend/routers/jobs.py`)
+
+Endpoints actifs : `GET /api/jobs`, `GET /api/jobs/{job_id}`, `POST /api/jobs`, `PUT /api/jobs/{job_id}`, `PATCH /api/jobs/{job_id}/status`.
 
 ### `GET /api/jobs/{job_id}`
 - **Utilité :** Afficher la description complète d'une offre dans le panneau de détail (`Jobs.jsx`).
@@ -144,7 +146,9 @@ Ce document liste les endpoints backend / IA nécessaires pour connecter l'ensem
 
 ---
 
-## 6. Génération d'entretiens IA
+## 6. Génération d'entretiens IA ✅ Implémentés (`backend/routers/interviews.py`)
+
+Endpoints actifs : `GET /api/interviews/health`, `POST /api/interviews/generate`, `GET /api/interviews`, `GET /api/interviews/{interview_id}`.
 
 ### `POST /api/interviews/generate`
 - **Requête JSON :**
@@ -197,7 +201,9 @@ Ce document liste les endpoints backend / IA nécessaires pour connecter l'ensem
 
 ---
 
-## 8. Suivi du recrutement (Pipeline)
+## 8. Suivi du recrutement (Pipeline) ✅ Implémentés (`backend/routers/tracking.py`)
+
+Endpoints actifs : `GET /api/tracking`, `POST /api/tracking`, `GET /api/tracking/{application_id}`, `PATCH /api/tracking/{application_id}`, `GET /api/tracking/{application_id}/history`.
 
 ### `GET /api/tracking?job_id=job_00001`
 - **Réponse attendue (200) :**

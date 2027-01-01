@@ -72,7 +72,7 @@ def fuse_weighted(
     bm25_results: Sequence[tuple[str, float]],
     semantic_results: Sequence[tuple[str, float]],
     *,
-    alpha: float = 0.65,
+    alpha: float = 0.85,
     top_k: int = 10,
 ) -> list[FusedScore]:
     """Fusion pondérée entre BM25 et E5 + FAISS après normalisation min-max.
@@ -125,7 +125,7 @@ def fuse_rrf(
     bm25_results: Sequence[tuple[str, float]],
     semantic_results: Sequence[tuple[str, float]],
     *,
-    alpha: float = 0.65,
+    alpha: float = 0.85,
     rrf_k: int = 60,
     top_k: int = 10,
 ) -> list[FusedScore]:
@@ -186,7 +186,7 @@ def fuse_results(
     semantic_results: Sequence[tuple[str, float]],
     *,
     method: Literal["weighted", "rrf"] = "weighted",
-    alpha: float = 0.65,
+    alpha: float = 0.85,
     rrf_k: int = 60,
     top_k: int = 10,
 ) -> list[FusedScore]:

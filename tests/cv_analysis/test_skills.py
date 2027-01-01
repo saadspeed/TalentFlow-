@@ -42,6 +42,11 @@ def test_mentions(analyze, text, expected):
         ("Never used Docker\nPython", ["Python"], ["Docker"]),
         ("not only Python but also SQL", ["Python", "SQL"], []),
         ("sans oublier Docker", ["Docker"], []),
+        ("Kubernetes, no Docker.", ["Kubernetes"], ["Docker"]),
+        # Phrases de vrais CV : aucune n'est une négation de la compétence.
+        ("Eligible to work with no restriction Skills Python, SQL", ["Python", "SQL"], []),
+        ("LinkedIn, No Expiry Technical Skills Python, SQL", ["Python", "SQL"], []),
+        ("Helping customers who don't know Python", ["Python"], []),
         ("No experience required, Python", ["Python"], []),
         ("Without supervision, delivered Python tools", ["Python"], []),
     ],
@@ -60,6 +65,11 @@ def test_intention_is_not_a_skill(analyze, text):
     profile = analyze(text)
     assert names(profile) == []
     assert names(profile, Status.PLANNED) == ["Docker"]
+
+
+def test_a_course_schedule_is_not_an_intention(analyze):
+    text = "Populated the course schedule from another system and developed a Python console application for Scheduled jobs"
+    assert names(analyze(text)) == ["Python"]
 
 
 @pytest.mark.parametrize(
